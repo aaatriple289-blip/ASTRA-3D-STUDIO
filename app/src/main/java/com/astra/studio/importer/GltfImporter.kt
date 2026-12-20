@@ -244,6 +244,7 @@ object GltfImporter {
         return ImportResult(objects, rig, animations)
     }
 
+
     private fun readAnimations(
         source: JSONArray?,
         nodes: JSONArray,
@@ -257,36 +258,46 @@ object GltfImporter {
             val animation = source.getJSONObject(animationIndex)
             val samplers = animation.optJSONArray("samplers") ?: continue
             val channels = animation.optJSONArray("channels") ?: continue
-            val keys = ArrayList<AstraKeyframe>()
+            val keyMap = LinkedHashMap<Pair<String, Int>, AstraKeyframe>()
             var maxFrame = 1
             for (channelIndex in 0 until channels.length()) {
                 val channel = channels.getJSONObject(channelIndex)
                 val target = channel.optJSONObject("target") ?: continue
-                if (target.optString("path") != "rotation") continue
+                val path = target.optString("path")
+                if (path != "rotation" && path != "translation") continue
                 val nodeIndex = target.optInt("node", -1)
                 if (nodeIndex !in 0 until nodes.length()) continue
-                val boneNameCandidate = nodes.getJSONObject(nodeIndex).optString("name")
-                if (boneNameCandidate.isBlank()) continue
-                val boneName = boneNameCandidate
+                val boneName = nodes.getJSONObject(nodeIndex).optString("name")
+                if (boneName.isBlank()) continue
                 val samplerIndex = channel.optInt("sampler", -1)
                 if (samplerIndex !in 0 until samplers.length()) continue
                 val sampler = samplers.getJSONObject(samplerIndex)
+                if (sampler.optString("interpolation", "LINEAR") == "CUBICSPLINE") continue
                 val inputIndex = sampler.optInt("input", -1)
                 val outputIndex = sampler.optInt("output", -1)
                 if (inputIndex !in 0 until accessors.length() || outputIndex !in 0 until accessors.length()) continue
                 val times = readFloatAccessor(inputIndex, accessors, views, bin)
-                val rotations = readFloatAccessor(outputIndex, accessors, views, bin)
-                val count = min(times.size, rotations.size / 4)
+                val values = readFloatAccessor(outputIndex, accessors, views, bin)
+                val components = if (path == "rotation") 4 else 3
+                val count = min(times.size, values.size / components)
                 for (keyIndex in 0 until count) {
                     val frame = (times[keyIndex] * 24f).roundToInt().coerceAtLeast(0)
-                    val offset = keyIndex * 4
-                    val euler = quaternionToEuler(floatArrayOf(
-                        rotations[offset], rotations[offset + 1], rotations[offset + 2], rotations[offset + 3]
-                    ))
-                    keys.add(AstraKeyframe(frame, boneName, euler))
+                    val offset = keyIndex * components
+                    val mapKey = boneName to frame
+                    val previous = keyMap[mapKey] ?: AstraKeyframe(frame, boneName)
+                    keyMap[mapKey] = if (path == "rotation") {
+                        previous.copy(rotation = quaternionToEuler(floatArrayOf(
+                            values[offset], values[offset + 1], values[offset + 2], values[offset + 3]
+                        )))
+                    } else {
+                        previous.copy(translation = listOf(
+                            values[offset], values[offset + 1], values[offset + 2]
+                        ))
+                    }
                     maxFrame = max(maxFrame, frame)
                 }
             }
+            val keys = keyMap.values.sortedWith(compareBy<AstraKeyframe> { it.boneName }.thenBy { it.frame })
             if (keys.isNotEmpty()) {
                 result.add(AstraAnimationClip(
                     name = animation.optString("name").ifBlank { "Imported Animation ${animationIndex + 1}" },

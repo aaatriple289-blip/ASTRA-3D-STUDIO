@@ -26,6 +26,7 @@ class HumanoidFactoryTest {
         assertEquals(listOf("Wave", "Jump", "Crouch"), pack.map { it.name })
         assertTrue(pack.first().keyframes.any { it.boneName == "forearm.R" })
         assertTrue(pack[1].keyframes.any { it.boneName == "thigh.L" })
+        assertTrue(pack[1].keyframes.any { it.boneName == "root" && (it.translation?.getOrNull(1) ?: 0f) > 0.6f })
         assertTrue(pack[2].keyframes.any { it.boneName == "shin.R" })
         assertTrue(pack.all { it.keyframes.all { key -> key.frame in 0..it.durationFrames } })
     }

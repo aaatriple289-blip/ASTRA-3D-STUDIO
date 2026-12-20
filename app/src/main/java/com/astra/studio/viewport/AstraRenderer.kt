@@ -524,8 +524,9 @@ class AstraRenderer : GLSurfaceView.Renderer {
             val bone = byName[name] ?: return null
             if (!visiting.add(name)) return null
             val rotation = sampleRotation(animation, name, currentFrame) ?: if (applyPose) bone.poseRotation else bone.rotation
+            val translation = sampleTranslation(animation, name, currentFrame) ?: bone.position
             val local = FloatArray(16)
-            buildTransform(local, bone.position, rotation, bone.scale)
+            buildTransform(local, translation, rotation, bone.scale)
             val parent = bone.parent?.let { resolve(it) }
             val world = FloatArray(16)
             if (parent != null) Matrix.multiplyMM(world, 0, parent, 0, local, 0)
@@ -537,6 +538,40 @@ class AstraRenderer : GLSurfaceView.Renderer {
 
         rigBones.forEach { resolve(it.name) }
         return result
+    }
+
+
+    private fun sampleTranslation(
+        animation: AstraAnimationClip?,
+        boneName: String,
+        currentFrame: Float
+    ): List<Float>? {
+        if (animation == null) return null
+        val track = animation.keyframes
+            .asSequence()
+            .filter { it.boneName == boneName && it.translation != null }
+            .sortedBy { it.frame }
+            .toList()
+        if (track.isEmpty()) return null
+        val sample = if (animation.loop && animation.durationFrames > 0) {
+            currentFrame % animation.durationFrames.toFloat()
+        } else {
+            currentFrame.coerceIn(0f, animation.durationFrames.toFloat())
+        }
+        if (sample <= track.first().frame) return track.first().translation
+        if (sample >= track.last().frame) return track.last().translation
+        val upperIndex = track.indexOfFirst { it.frame >= sample }.coerceAtLeast(1)
+        val left = track[upperIndex - 1]
+        val right = track[upperIndex]
+        val span = (right.frame - left.frame).coerceAtLeast(1)
+        val t = ((sample - left.frame) / span).coerceIn(0f, 1f)
+        val a = left.translation ?: return null
+        val b = right.translation ?: return a
+        return List(3) { axis ->
+            val av = a.getOrElse(axis) { 0f }
+            val bv = b.getOrElse(axis) { av }
+            av + (bv - av) * t
+        }
     }
 
     private fun sampleRotation(

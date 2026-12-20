@@ -282,6 +282,7 @@ object GltfExporter {
             ))
         }
 
+
         val exportedAnimations = JSONArray()
         if (rig.bones.isNotEmpty()) {
             animations.forEach { animation ->
@@ -292,31 +293,45 @@ object GltfExporter {
                     val keys = keysRaw.distinctBy { it.frame }.sortedBy { it.frame }
                     if (keys.size < 2) return@forEach
 
-                    val times = FloatArray(keys.size) { keys[it].frame.toFloat() / animation.framesPerSecond.coerceAtLeast(1) }
+                    fun addTrack(path: String, values: FloatArray, components: Int, type: String) {
+                        val times = FloatArray(keys.size) {
+                            keys[it].frame.toFloat() / animation.framesPerSecond.coerceAtLeast(1)
+                        }
+                        val (timeOffset, timeLength) = binary.floats(times)
+                        val timeView = addView(timeOffset, timeLength)
+                        val timeAccessor = addAccessor(
+                            timeView, 5126, times.size, "SCALAR",
+                            floatArrayOf(times.minOrNull() ?: 0f),
+                            floatArrayOf(times.maxOrNull() ?: 0f)
+                        )
+                        val (valueOffset, valueLength) = binary.floats(values)
+                        val valueView = addView(valueOffset, valueLength)
+                        val valueAccessor = addAccessor(valueView, 5126, keys.size, type)
+                        val samplerIndex = samplers.length()
+                        samplers.put(JSONObject()
+                            .put("input", timeAccessor)
+                            .put("output", valueAccessor)
+                            .put("interpolation", "LINEAR"))
+                        channels.put(JSONObject()
+                            .put("sampler", samplerIndex)
+                            .put("target", JSONObject().put("node", targetNode).put("path", path)))
+                    }
+
                     val rotations = FloatArray(keys.size * 4)
                     keys.forEachIndexed { index, key ->
                         val quat = eulerQuaternion(key.rotation)
                         System.arraycopy(quat, 0, rotations, index * 4, 4)
                     }
+                    addTrack("rotation", rotations, 4, "VEC4")
 
-                    val (timeOffset, timeLength) = binary.floats(times)
-                    val timeView = addView(timeOffset, timeLength)
-                    val timeAccessor = addAccessor(
-                        timeView, 5126, times.size, "SCALAR",
-                        floatArrayOf(times.minOrNull() ?: 0f),
-                        floatArrayOf(times.maxOrNull() ?: 0f)
-                    )
-                    val (rotationOffset, rotationLength) = binary.floats(rotations)
-                    val rotationView = addView(rotationOffset, rotationLength)
-                    val rotationAccessor = addAccessor(rotationView, 5126, keys.size, "VEC4")
-                    val samplerIndex = samplers.length()
-                    samplers.put(JSONObject()
-                        .put("input", timeAccessor)
-                        .put("output", rotationAccessor)
-                        .put("interpolation", "LINEAR"))
-                    channels.put(JSONObject()
-                        .put("sampler", samplerIndex)
-                        .put("target", JSONObject().put("node", targetNode).put("path", "rotation")))
+                    if (keys.all { it.translation != null }) {
+                        val translations = FloatArray(keys.size * 3)
+                        keys.forEachIndexed { index, key ->
+                            val value = key.translation ?: listOf(0f, 0f, 0f)
+                            for (axis in 0..2) translations[index * 3 + axis] = value.getOrElse(axis) { 0f }
+                        }
+                        addTrack("translation", translations, 3, "VEC3")
+                    }
                 }
                 if (channels.length() > 0) {
                     exportedAnimations.put(JSONObject()

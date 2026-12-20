@@ -56,7 +56,8 @@ data class AstraBone(
 data class AstraKeyframe(
     val frame: Int,
     val boneName: String,
-    val rotation: List<Float>
+    val rotation: List<Float> = listOf(0f, 0f, 0f),
+    val translation: List<Float>? = null
 )
 
 @Serializable
@@ -144,6 +145,11 @@ object AstraAnimationFactory {
         framesPerSecond = 24,
         loop = false,
         keyframes = listOf(
+            AstraKeyframe(0, "root", translation = listOf(0f, 0f, 0f)),
+            AstraKeyframe(8, "root", translation = listOf(0f, 0.16f, 0f)),
+            AstraKeyframe(18, "root", translation = listOf(0f, 0.68f, 0f)),
+            AstraKeyframe(28, "root", translation = listOf(0f, 0.12f, 0f)),
+            AstraKeyframe(36, "root", translation = listOf(0f, 0f, 0f)),
             AstraKeyframe(0, "thigh.L", listOf(0f, 0f, 0f)),
             AstraKeyframe(0, "thigh.R", listOf(0f, 0f, 0f)),
             AstraKeyframe(0, "shin.L", listOf(0f, 0f, 0f)),
