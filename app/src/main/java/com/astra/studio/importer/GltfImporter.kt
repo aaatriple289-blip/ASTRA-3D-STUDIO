@@ -113,6 +113,7 @@ object GltfImporter {
         val rig = AstraRig(rigName, bones)
 
         val objects = ArrayList<AstraObject>()
+        var totalImportedVertices = 0
         for (nodeIndex in 0 until nodes.length()) {
             val node = nodes.getJSONObject(nodeIndex)
             val meshIndex = node.optInt("mesh", -1)
@@ -138,6 +139,10 @@ object GltfImporter {
                     readIntegerAccessor(indicesAccessor, accessors, bufferViews, bin)
                 } else IntArray(vertexCount) { it }
                 if (indices.size < 3 || indices.size % 3 != 0) continue
+                totalImportedVertices += indices.size
+                require(totalImportedVertices <= MAX_IMPORTED_TRIANGLE_VERTICES) {
+                    "Scene GLB terlalu padat untuk impor aman di perangkat mobile."
+                }
 
                 val materialIndex = primitive.optInt("material", -1)
                 val material = if (materialIndex in 0 until materials.length()) materials.getJSONObject(materialIndex) else null
@@ -305,11 +310,18 @@ object GltfImporter {
         bin: ByteArray
     ): FloatArray {
         val accessor = getAccessor(index, accessors)
+        require(accessor.count in 1..MAX_ACCESSOR_ELEMENTS) { "Accessor GLB melampaui batas ukuran." }
         val view = views.getJSONObject(accessor.view)
         val componentSize = componentSize(accessor.componentType)
         val packedSize = componentSize * accessor.components
         val stride = view.optInt("byteStride", packedSize)
-        val start = view.optInt("byteOffset", 0) + accessor.byteOffset
+        require(stride >= packedSize) { "Byte stride accessor GLB tidak valid." }
+        val startLong = view.optInt("byteOffset", 0).toLong() + accessor.byteOffset
+        val requiredBytes = (accessor.count - 1L) * stride.toLong() + packedSize
+        require(startLong >= 0L && requiredBytes >= 0L && startLong + requiredBytes <= bin.size.toLong()) {
+            "Rentang accessor GLB berada di luar chunk BIN."
+        }
+        val start = startLong.toInt()
         val result = FloatArray(accessor.count * accessor.components)
         val data = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
         var outputIndex = 0
@@ -347,10 +359,18 @@ object GltfImporter {
         bin: ByteArray
     ): IntArray {
         val accessor = getAccessor(index, accessors)
+        require(accessor.count in 1..MAX_ACCESSOR_ELEMENTS) { "Accessor GLB melampaui batas ukuran." }
         val view = views.getJSONObject(accessor.view)
         val componentSize = componentSize(accessor.componentType)
-        val stride = view.optInt("byteStride", componentSize * accessor.components)
-        val start = view.optInt("byteOffset", 0) + accessor.byteOffset
+        val packedSize = componentSize * accessor.components
+        val stride = view.optInt("byteStride", packedSize)
+        require(stride >= packedSize) { "Byte stride accessor integer GLB tidak valid." }
+        val startLong = view.optInt("byteOffset", 0).toLong() + accessor.byteOffset
+        val requiredBytes = (accessor.count - 1L) * stride.toLong() + packedSize
+        require(startLong >= 0L && requiredBytes >= 0L && startLong + requiredBytes <= bin.size.toLong()) {
+            "Rentang accessor integer GLB berada di luar chunk BIN."
+        }
+        val start = startLong.toInt()
         val result = IntArray(accessor.count * accessor.components)
         val data = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
         var out = 0

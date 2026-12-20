@@ -24,7 +24,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
     init {
         setEGLContextClientVersion(2)
         setRenderer(sceneRenderer)
-        renderMode = RENDERMODE_CONTINUOUSLY
+        renderMode = RENDERMODE_WHEN_DIRTY
         preserveEGLContextOnPause = true
     }
 
@@ -35,6 +35,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
         frame: Float
     ) {
         sceneRenderer.setScene(objects, bones, animation, frame)
+        requestRender()
     }
 
     fun updateAnimationFrame(frame: Float) {
