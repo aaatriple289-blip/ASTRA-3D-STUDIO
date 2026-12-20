@@ -9,6 +9,8 @@ data class MeshData(val vertices: FloatArray) {
 }
 
 object AstraMeshFactory {
+    fun createHumanoidPart(): MeshData = sphere(12, 16)
+
     fun create(kind: String): MeshData = when (kind.uppercase()) {
         "CUBE" -> cube()
         "PLANE" -> plane()
@@ -55,10 +57,8 @@ object AstraMeshFactory {
         return b.build()
     }
 
-    private fun sphere(): MeshData {
+    private fun sphere(stacks: Int = 32, slices: Int = 48): MeshData {
         val b = Builder()
-        val stacks = 32
-        val slices = 48
         fun point(stack: Int, slice: Int): FloatArray {
             val phi = -PI / 2.0 + PI * stack / stacks
             val theta = 2.0 * PI * slice / slices

@@ -164,20 +164,38 @@ object GltfImporter {
                         } else {
                             meshVertices.add(normals[p]); meshVertices.add(normals[p + 1]); meshVertices.add(normals[p + 2])
                         }
+                        if (hasMultiWeightSkin) {
+                            for (slot in 0 until 4) {
+                                importedJointIndices.add(rawJoints[vertexIndex * 4 + slot])
+                                importedSkinWeights.add(rawWeights[vertexIndex * 4 + slot])
+                            }
+                        }
                     }
                     index += 3
                 }
                 if (meshVertices.size < 18) continue
 
                 val skinIndex = node.optInt("skin", -1)
-                val rigidBone = if (skinIndex >= 0 && jointNames.isNotEmpty()) {
+                val jointsAccessor = attributes.optInt("JOINTS_0", -1)
+                val weightsAccessor = attributes.optInt("WEIGHTS_0", -1)
+                val rawJoints = if (jointsAccessor in 0 until accessors.length()) {
+                    readIntegerAccessor(jointsAccessor, accessors, bufferViews, bin)
+                } else IntArray(0)
+                val rawWeights = if (weightsAccessor in 0 until accessors.length()) {
+                    readFloatAccessor(weightsAccessor, accessors, bufferViews, bin)
+                } else FloatArray(0)
+                val rigidBone = if (skinIndex == 0 && jointNames.isNotEmpty()) {
                     findRigidBone(attributes, vertexCount, jointNames, accessors, bufferViews, bin)
                 } else null
+                val hasMultiWeightSkin = skinIndex == 0 && rigidBone == null &&
+                    rawJoints.size >= vertexCount * 4 && rawWeights.size >= vertexCount * 4
+                val importedJointIndices = ArrayList<Int>(indices.size * 4)
+                val importedSkinWeights = ArrayList<Float>(indices.size * 4)
 
                 val nodePosition = vec3(node, "translation", listOf(0f, 0f, 0f))
                 val nodeRotation = quaternionToEuler(node.optJSONArray("rotation"))
                 val nodeScale = vec3(node, "scale", listOf(1f, 1f, 1f))
-                val useBoneSpace = rigidBone != null
+                val useBoneSpace = rigidBone != null || hasMultiWeightSkin
                 val objectName = node.optString("name").ifBlank {
                     mesh.optString("name").ifBlank { "Imported Mesh $meshIndex" }
                 } + if (primitives.length() > 1) " #${primitiveIndex + 1}" else ""
@@ -190,6 +208,9 @@ object GltfImporter {
                     scale = if (useBoneSpace) listOf(1f, 1f, 1f) else nodeScale,
                     color = color,
                     boneName = rigidBone,
+                    skinBoneNames = if (hasMultiWeightSkin) jointNames else emptyList(),
+                    skinJointIndices = if (hasMultiWeightSkin) importedJointIndices else emptyList(),
+                    skinWeights = if (hasMultiWeightSkin) importedSkinWeights else emptyList(),
                     customVertices = meshVertices,
                     metallic = metallic.coerceIn(0f, 1f),
                     roughness = roughness.coerceIn(0.04f, 1f)

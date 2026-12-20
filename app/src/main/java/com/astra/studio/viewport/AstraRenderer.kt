@@ -22,17 +22,23 @@ class AstraRenderer : GLSurfaceView.Renderer {
     @Volatile private var clip: AstraAnimationClip? = null
     @Volatile private var frame = 0f
 
+    private data class CachedMesh(val revision: Int, val buffer: FloatBuffer, val count: Int)
+    private val meshCache = HashMap<String, CachedMesh>()
+
     private var program = 0
     private var aPosition = 0
     private var aNormal = 0
+    private var aJoints = 0
+    private var aWeights = 0
     private var uMvp = 0
-    private var uModel = 0
+    private var uModelView = 0
+    private var uView = 0
+    private var uProjection = 0
     private var uColor = 0
     private var uMetallic = 0
     private var uRoughness = 0
-    private var uModelView = 0
-    private data class CachedMesh(val revision: Int, val buffer: FloatBuffer, val count: Int)
-    private val meshCache = HashMap<String, CachedMesh>()
+    private var uUseSkinning = 0
+    private var uBoneMatrices = 0
 
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -41,6 +47,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
     private val model = FloatArray(16)
     private val modelView = FloatArray(16)
     private val mvp = FloatArray(16)
+    private val skinMatrices = FloatArray(MAX_BONES * 16)
 
     @Volatile private var yaw = 0.65f
     @Volatile private var pitch = 0.32f
@@ -74,12 +81,17 @@ class AstraRenderer : GLSurfaceView.Renderer {
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
         aPosition = GLES20.glGetAttribLocation(program, "aPosition")
         aNormal = GLES20.glGetAttribLocation(program, "aNormal")
+        aJoints = GLES20.glGetAttribLocation(program, "aJoints")
+        aWeights = GLES20.glGetAttribLocation(program, "aWeights")
         uMvp = GLES20.glGetUniformLocation(program, "uMvp")
-        uModel = GLES20.glGetUniformLocation(program, "uModel")
+        uModelView = GLES20.glGetUniformLocation(program, "uModelView")
+        uView = GLES20.glGetUniformLocation(program, "uView")
+        uProjection = GLES20.glGetUniformLocation(program, "uProjection")
         uColor = GLES20.glGetUniformLocation(program, "uColor")
         uMetallic = GLES20.glGetUniformLocation(program, "uMetallic")
         uRoughness = GLES20.glGetUniformLocation(program, "uRoughness")
-        uModelView = GLES20.glGetUniformLocation(program, "uModelView")
+        uUseSkinning = GLES20.glGetUniformLocation(program, "uUseSkinning")
+        uBoneMatrices = GLES20.glGetUniformLocation(program, "uBoneMatrices[0]")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -95,13 +107,25 @@ class AstraRenderer : GLSurfaceView.Renderer {
         Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
         GLES20.glUseProgram(program)
+        GLES20.glUniformMatrix4fv(uView, 1, false, view, 0)
+        GLES20.glUniformMatrix4fv(uProjection, 1, false, projection, 0)
 
-        val boneWorld = buildBoneMatrices(bones, clip, frame)
+        val currentBoneWorld = buildBoneMatrices(bones, clip, frame)
+        val restBoneWorld = buildBoneMatrices(bones, null, 0f)
+        val boneIndices = bones.mapIndexed { index, bone -> bone.name to index }.toMap()
+        buildSkinMatrices(bones, currentBoneWorld, restBoneWorld)
+        GLES20.glUniformMatrix4fv(uBoneMatrices, MAX_BONES, false, skinMatrices, 0)
+
         objects.forEach { obj ->
+            val hasWeightedSkin = obj.skinBoneNames.isNotEmpty() &&
+                obj.skinJointIndices.isNotEmpty() && obj.skinWeights.isNotEmpty()
             buildTransform(objectLocal, obj.position, obj.rotation, obj.scale)
-            val boneMatrix = obj.boneName?.let { boneWorld[it] }
-            if (boneMatrix != null) {
-                Matrix.multiplyMM(model, 0, boneMatrix, 0, objectLocal, 0)
+            val legacyBone = if (!hasWeightedSkin) obj.boneName?.let { currentBoneWorld[it] } else null
+
+            if (hasWeightedSkin) {
+                Matrix.setIdentityM(model, 0)
+            } else if (legacyBone != null) {
+                Matrix.multiplyMM(model, 0, legacyBone, 0, objectLocal, 0)
             } else {
                 System.arraycopy(objectLocal, 0, model, 0, 16)
             }
@@ -109,8 +133,9 @@ class AstraRenderer : GLSurfaceView.Renderer {
             Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
             Matrix.multiplyMM(modelView, 0, view, 0, model, 0)
             GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
             GLES20.glUniformMatrix4fv(uModelView, 1, false, modelView, 0)
+            GLES20.glUniform1f(uUseSkinning, if (hasWeightedSkin) 1f else 0f)
+
             val color = obj.color
             GLES20.glUniform4f(
                 uColor,
@@ -125,24 +150,76 @@ class AstraRenderer : GLSurfaceView.Renderer {
             val cacheKey = if (obj.customVertices.isEmpty()) "primitive:" + obj.kind else "mesh:" + obj.id
             val revision = if (obj.customVertices.isEmpty()) 0 else obj.meshRevision
             val cached = meshCache[cacheKey]?.takeIf { it.revision == revision } ?: run {
-                val data = if (obj.customVertices.isEmpty()) AstraMeshFactory.create(obj.kind).vertices else obj.customVertices.toFloatArray()
-                require(data.size >= 18 && data.size % 18 == 0) { "Invalid custom mesh for " + obj.name }
-                val buffer = ByteBuffer.allocateDirect(data.size * 4)
+                val source = if (obj.customVertices.isEmpty()) {
+                    AstraMeshFactory.create(obj.kind).vertices
+                } else {
+                    obj.customVertices.toFloatArray()
+                }
+                require(source.size >= 18 && source.size % 18 == 0) {
+                    "Invalid custom mesh for " + obj.name
+                }
+                val packed = packVertices(source, source.size / 6, obj, boneIndices)
+                val buffer = ByteBuffer.allocateDirect(packed.size * 4)
                     .order(ByteOrder.nativeOrder())
                     .asFloatBuffer()
-                    .apply { put(data); position(0) }
-                CachedMesh(revision, buffer, data.size / 6).also { meshCache[cacheKey] = it }
+                    .apply { put(packed); position(0) }
+                CachedMesh(revision, buffer, source.size / 6).also { meshCache[cacheKey] = it }
             }
+
             val buffer = cached.buffer
             buffer.position(0)
             GLES20.glEnableVertexAttribArray(aPosition)
             GLES20.glEnableVertexAttribArray(aNormal)
-            GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, 24, buffer)
+            GLES20.glEnableVertexAttribArray(aJoints)
+            GLES20.glEnableVertexAttribArray(aWeights)
+            GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer)
             buffer.position(3)
-            GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, 24, buffer)
+            GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer)
+            buffer.position(6)
+            GLES20.glVertexAttribPointer(aJoints, 4, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer)
+            buffer.position(10)
+            GLES20.glVertexAttribPointer(aWeights, 4, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cached.count)
             GLES20.glDisableVertexAttribArray(aPosition)
             GLES20.glDisableVertexAttribArray(aNormal)
+            GLES20.glDisableVertexAttribArray(aJoints)
+            GLES20.glDisableVertexAttribArray(aWeights)
+        }
+    }
+
+    private fun packVertices(
+        source: FloatArray,
+        count: Int,
+        obj: AstraObject,
+        boneIndices: Map<String, Int>
+    ): FloatArray {
+        val packed = FloatArray(count * FLOATS_PER_VERTEX)
+        for (vertex in 0 until count) {
+            val sourceOffset = vertex * 6
+            val targetOffset = vertex * FLOATS_PER_VERTEX
+            for (component in 0 until 6) packed[targetOffset + component] = source[sourceOffset + component]
+            for (slot in 0 until 4) {
+                val localJoint = obj.skinJointIndices.getOrElse(vertex * 4 + slot) { 0 }
+                val jointName = obj.skinBoneNames.getOrNull(localJoint)
+                packed[targetOffset + 6 + slot] = (jointName?.let { boneIndices[it] } ?: 0).toFloat()
+                packed[targetOffset + 10 + slot] = obj.skinWeights.getOrElse(vertex * 4 + slot) { 0f }
+            }
+        }
+        return packed
+    }
+
+    private fun buildSkinMatrices(
+        rigBones: List<AstraBone>,
+        current: Map<String, FloatArray>,
+        rest: Map<String, FloatArray>
+    ) {
+        for (i in 0 until MAX_BONES) Matrix.setIdentityM(skinMatrices, i * 16)
+        rigBones.take(MAX_BONES).forEachIndexed { index, bone ->
+            val currentWorld = current[bone.name] ?: return@forEachIndexed
+            val restWorld = rest[bone.name] ?: return@forEachIndexed
+            val inverseRest = FloatArray(16)
+            if (!Matrix.invertM(inverseRest, 0, restWorld, 0)) return@forEachIndexed
+            Matrix.multiplyMM(skinMatrices, index * 16, currentWorld, 0, inverseRest, 0)
         }
     }
 
@@ -187,13 +264,11 @@ class AstraRenderer : GLSurfaceView.Renderer {
             .sortedBy { it.frame }
             .toList()
         if (track.isEmpty()) return null
-
         val sample = if (animation.loop && animation.durationFrames > 0) {
             currentFrame % animation.durationFrames.toFloat()
         } else {
             currentFrame.coerceIn(0f, animation.durationFrames.toFloat())
         }
-
         if (sample <= track.first().frame) return track.first().rotation
         if (sample >= track.last().frame) return track.last().rotation
         val upperIndex = track.indexOfFirst { it.frame >= sample }.coerceAtLeast(1)
@@ -262,19 +337,41 @@ class AstraRenderer : GLSurfaceView.Renderer {
     }
 
     companion object {
+        private const val MAX_BONES = 24
+        private const val FLOATS_PER_VERTEX = 14
+        private const val STRIDE_BYTES = FLOATS_PER_VERTEX * 4
+
         private const val VERTEX_SHADER = """
             uniform mat4 uMvp;
-            uniform mat4 uModel;
             uniform mat4 uModelView;
+            uniform mat4 uView;
+            uniform mat4 uProjection;
+            uniform mat4 uBoneMatrices[24];
+            uniform float uUseSkinning;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
+            attribute vec4 aJoints;
+            attribute vec4 aWeights;
             varying vec3 vNormal;
             varying vec3 vViewPosition;
             void main() {
-                vec4 viewPosition = uModelView * vec4(aPosition, 1.0);
-                gl_Position = uMvp * vec4(aPosition, 1.0);
-                vViewPosition = viewPosition.xyz;
-                vNormal = mat3(uModelView) * aNormal;
+                if (uUseSkinning > 0.5) {
+                    mat4 skin =
+                        aWeights.x * uBoneMatrices[int(aJoints.x)] +
+                        aWeights.y * uBoneMatrices[int(aJoints.y)] +
+                        aWeights.z * uBoneMatrices[int(aJoints.z)] +
+                        aWeights.w * uBoneMatrices[int(aJoints.w)];
+                    vec4 worldPosition = skin * vec4(aPosition, 1.0);
+                    vec4 viewPosition = uView * worldPosition;
+                    gl_Position = uProjection * viewPosition;
+                    vViewPosition = viewPosition.xyz;
+                    vNormal = mat3(uView * skin) * aNormal;
+                } else {
+                    vec4 viewPosition = uModelView * vec4(aPosition, 1.0);
+                    gl_Position = uMvp * vec4(aPosition, 1.0);
+                    vViewPosition = viewPosition.xyz;
+                    vNormal = mat3(uModelView) * aNormal;
+                }
             }
         """
         private const val FRAGMENT_SHADER = """

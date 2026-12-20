@@ -136,14 +136,16 @@ object GltfExporter {
             val mesh = if (obj.customVertices.isEmpty()) AstraMeshFactory.create(obj.kind).vertices else obj.customVertices.toFloatArray()
             val count = mesh.size / 6
             val assignedBone = obj.boneName?.let { boneIndex[it] }
-            val objectMatrix = buildTransform(obj.position, obj.rotation, obj.scale)
+            val weightedSkin = obj.skinBoneNames.isNotEmpty() && obj.skinWeights.isNotEmpty()
+            val hasSkin = assignedBone != null || weightedSkin
+            val objectMatrix = if (weightedSkin) identityMatrix() else buildTransform(obj.position, obj.rotation, obj.scale)
             val positions = FloatArray(count * 3)
             val normals = FloatArray(count * 3)
             val minimum = floatArrayOf(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
             val maximum = floatArrayOf(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY)
             val normalMatrix = FloatArray(16)
             val inverse = FloatArray(16)
-            if (assignedBone != null && Matrix.invertM(inverse, 0, objectMatrix, 0)) {
+            if (hasSkin && Matrix.invertM(inverse, 0, objectMatrix, 0)) {
                 Matrix.transposeM(normalMatrix, 0, inverse, 0)
             } else {
                 Matrix.setIdentityM(normalMatrix, 0)
@@ -153,7 +155,7 @@ object GltfExporter {
                 val base = vertex * 6
                 val p = floatArrayOf(mesh[base], mesh[base + 1], mesh[base + 2], 1f)
                 val n = floatArrayOf(mesh[base + 3], mesh[base + 4], mesh[base + 5], 0f)
-                if (assignedBone != null) {
+                if (hasSkin) {
                     val transformedPosition = FloatArray(4)
                     val transformedNormal = FloatArray(4)
                     Matrix.multiplyMV(transformedPosition, 0, objectMatrix, 0, p, 0)
@@ -204,12 +206,22 @@ object GltfExporter {
 
             var jointAccessor: Int? = null
             var weightAccessor: Int? = null
-            if (assignedBone != null) {
+            if (hasSkin) {
                 val jointValues = IntArray(count * 4)
                 val weightValues = FloatArray(count * 4)
                 for (vertex in 0 until count) {
-                    jointValues[vertex * 4] = assignedBone
-                    weightValues[vertex * 4] = 1f
+                    for (slot in 0 until 4) {
+                        val target = vertex * 4 + slot
+                        if (weightedSkin) {
+                            val localJoint = obj.skinJointIndices.getOrElse(target) { 0 }
+                            val jointName = obj.skinBoneNames.getOrNull(localJoint)
+                            jointValues[target] = jointName?.let { boneIndex[it] } ?: 0
+                            weightValues[target] = obj.skinWeights.getOrElse(target) { 0f }
+                        } else if (slot == 0) {
+                            jointValues[target] = assignedBone ?: 0
+                            weightValues[target] = 1f
+                        }
+                    }
                 }
                 val (jointOffset, jointLength) = binary.ushorts(jointValues)
                 val jointView = addView(jointOffset, jointLength, 34962)
@@ -245,7 +257,7 @@ object GltfExporter {
                     .put("material", partIndex))))
 
             val node = JSONObject().put("name", obj.name).put("mesh", partIndex)
-            if (assignedBone != null) {
+            if (hasSkin) {
                 node.put("skin", 0)
                 node.put("translation", JSONArray(listOf(0f, 0f, 0f)))
                 node.put("rotation", JSONArray(listOf(0f, 0f, 0f, 1f)))
@@ -319,7 +331,10 @@ object GltfExporter {
             .put("bufferViews", views)
             .put("accessors", accessors)
             .put("buffers", JSONArray().put(JSONObject().put("byteLength", binary.size)))
-        if (inverseBindAccessor != null && rig.bones.isNotEmpty() && objects.any { it.boneName != null && boneIndex.containsKey(it.boneName) }) {
+        if (inverseBindAccessor != null && rig.bones.isNotEmpty() && objects.any {
+            (it.boneName != null && boneIndex.containsKey(it.boneName)) ||
+                it.skinBoneNames.any { name -> boneIndex.containsKey(name) }
+        }) {
             val rootBone = rig.bones.firstOrNull { it.parent == null }?.let { boneNodeIndex[it.name] }
             val skin = JSONObject()
                 .put("joints", JSONArray(rig.bones.map { boneNodeIndex.getValue(it.name) }))
