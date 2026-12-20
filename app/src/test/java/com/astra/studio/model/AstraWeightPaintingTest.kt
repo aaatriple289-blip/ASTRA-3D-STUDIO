@@ -21,6 +21,15 @@ class AstraWeightPaintingTest {
         0.75f, 0.25f, 0f, 0f
     )
 
+    private fun weightFor(result: AstraWeightPainting.Result, vertex: Int, boneName: String): Float {
+        val joint = result.boneNames.indexOf(boneName)
+        val start = vertex * 4
+        return (0 until 4)
+            .filter { result.jointIndices[start + it] == joint }
+            .sumOf { result.skinWeights[start + it].toDouble() }
+            .toFloat()
+    }
+
     private fun assertEveryVertexIsNormalized(result: AstraWeightPainting.Result) {
         repeat(vertices.size / 6) { vertex ->
             val sum = result.skinWeights.subList(vertex * 4, vertex * 4 + 4).sum()
@@ -37,9 +46,9 @@ class AstraWeightPaintingTest {
             vertices, listOf("hips", "spine"), initialJoints(), initialWeights(),
             "spine", listOf(0f, 0f, 0f), 1f, 0.5f, "ADD"
         )
-        assertTrue(result.skinWeights[1] > 0.25f)
-        assertTrue(result.skinWeights[5] > 0.25f)
-        assertEquals(0.25f, result.skinWeights[9], 0.0001f)
+        assertTrue(weightFor(result, 0, "spine") > 0.25f)
+        assertTrue(weightFor(result, 1, "spine") > 0.25f)
+        assertEquals(0.25f, weightFor(result, 2, "spine"), 0.0001f)
         assertEveryVertexIsNormalized(result)
     }
 
@@ -49,8 +58,8 @@ class AstraWeightPaintingTest {
             vertices, listOf("hips", "spine"), initialJoints(), initialWeights(),
             "spine", listOf(0f, 0f, 0f), 1f, 0.2f, "SUBTRACT"
         )
-        assertTrue(result.skinWeights[1] < 0.25f)
-        assertTrue(result.skinWeights[0] > 0.75f)
+        assertTrue(weightFor(result, 0, "spine") < 0.25f)
+        assertTrue(weightFor(result, 0, "hips") > 0.75f)
         assertEveryVertexIsNormalized(result)
     }
 
@@ -60,7 +69,7 @@ class AstraWeightPaintingTest {
             vertices, listOf("hips", "spine"), initialJoints(), initialWeights(),
             "spine", listOf(0f, 0f, 0f), 1f, 0.9f, "REPLACE"
         )
-        assertTrue(result.skinWeights[1] > 0.8f)
+        assertTrue(weightFor(result, 0, "spine") > 0.8f)
         assertEveryVertexIsNormalized(result)
     }
 
