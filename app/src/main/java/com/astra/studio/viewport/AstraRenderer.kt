@@ -135,6 +135,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
         var bestHit = FloatArray(3)
         var bestModelMatrix = FloatArray(16)
         var bestIsSkinned = false
+        var bestVertexIndex = -1
 
         objects.forEach { obj ->
             val source = if (obj.customVertices.isEmpty()) {
@@ -194,6 +195,24 @@ class AstraRenderer : GLSurfaceView.Renderer {
                         rayOrigin[1] + rayDirection[1] * distanceAlongRay,
                         rayOrigin[2] + rayDirection[2] * distanceAlongRay
                     )
+                    if (skinned) {
+                        var closestCorner = 0
+                        var closestSquared = Float.POSITIVE_INFINITY
+                        for (corner in 0..2) {
+                            val point = worldPoints[corner]
+                            val dx = point[0] - bestHit[0]
+                            val dy = point[1] - bestHit[1]
+                            val dz = point[2] - bestHit[2]
+                            val squared = dx * dx + dy * dy + dz * dz
+                            if (squared < closestSquared) {
+                                closestSquared = squared
+                                closestCorner = corner
+                            }
+                        }
+                        bestVertexIndex = triangleIndex * 3 + closestCorner
+                    } else {
+                        bestVertexIndex = -1
+                    }
                     System.arraycopy(model, 0, bestModelMatrix, 0, 16)
                     bestIsSkinned = skinned || obj.boneName != null
                 }
@@ -220,7 +239,10 @@ class AstraRenderer : GLSurfaceView.Renderer {
         val localHit = FloatArray(4)
         val inverseModel = FloatArray(16)
         val worldHit = floatArrayOf(bestHit[0], bestHit[1], bestHit[2], 1f)
-        val localPoint = if (Matrix.invertM(inverseModel, 0, bestModelMatrix, 0)) {
+        val localPoint = if (bestIsSkinned && bestVertexIndex >= 0) {
+            transformSkinnedPointToBind(hitObject, bestVertexIndex, boneIndices, worldHit)
+                .toList()
+        } else if (Matrix.invertM(inverseModel, 0, bestModelMatrix, 0)) {
             Matrix.multiplyMV(localHit, 0, inverseModel, 0, worldHit, 0)
             val w = localHit[3].takeIf { kotlin.math.abs(it) > 0.000001f } ?: 1f
             listOf(localHit[0] / w, localHit[1] / w, localHit[2] / w)
@@ -228,6 +250,42 @@ class AstraRenderer : GLSurfaceView.Renderer {
             listOf(bestHit[0], bestHit[1], bestHit[2])
         }
         return PickResult(hitObject.id, component, localPoint, bestIsSkinned)
+    }
+
+
+    /**
+     * Converts a posed hit back into bind-pose mesh coordinates using the
+     * strongest influence on the nearest triangle vertex. This keeps sculpt
+     * brush coordinates stable while a rigged character is being previewed.
+     */
+    private fun transformSkinnedPointToBind(
+        obj: AstraObject,
+        vertexIndex: Int,
+        boneIndices: Map<String, Int>,
+        posedPoint: FloatArray
+    ): FloatArray {
+        var strongestSlot = -1
+        var strongestWeight = 0f
+        for (slot in 0 until 4) {
+            val weight = obj.skinWeights.getOrElse(vertexIndex * 4 + slot) { 0f }
+            if (weight > strongestWeight) {
+                strongestWeight = weight
+                strongestSlot = slot
+            }
+        }
+        if (strongestSlot < 0) return floatArrayOf(posedPoint[0], posedPoint[1], posedPoint[2])
+        val localJoint = obj.skinJointIndices.getOrElse(vertexIndex * 4 + strongestSlot) { 0 }
+        val boneName = obj.skinBoneNames.getOrNull(localJoint) ?: return floatArrayOf(posedPoint[0], posedPoint[1], posedPoint[2])
+        val boneIndex = boneIndices[boneName] ?: return floatArrayOf(posedPoint[0], posedPoint[1], posedPoint[2])
+        if (boneIndex !in 0 until MAX_BONES) return floatArrayOf(posedPoint[0], posedPoint[1], posedPoint[2])
+        val inverseSkin = FloatArray(16)
+        if (!Matrix.invertM(inverseSkin, 0, skinMatrices, boneIndex * 16)) {
+            return floatArrayOf(posedPoint[0], posedPoint[1], posedPoint[2])
+        }
+        val bindPoint = FloatArray(4)
+        Matrix.multiplyMV(bindPoint, 0, inverseSkin, 0, posedPoint, 0)
+        val w = bindPoint[3].takeIf { kotlin.math.abs(it) > 0.000001f } ?: 1f
+        return floatArrayOf(bindPoint[0] / w, bindPoint[1] / w, bindPoint[2] / w)
     }
 
     private fun transformSkinnedPosition(

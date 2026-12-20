@@ -115,7 +115,6 @@ private fun EditorScreen() {
     var brushMode by remember { mutableStateOf("INFLATE") }
     var brushRadius by remember { mutableFloatStateOf(0.55f) }
     var brushStrength by remember { mutableFloatStateOf(0.18f) }
-    var skinSculptWarningShown by remember { mutableStateOf(false) }
     val projectHistory = remember { AstraProjectHistory() }
     var historyCanUndo by remember { mutableStateOf(false) }
     var historyCanRedo by remember { mutableStateOf(false) }
@@ -269,35 +268,26 @@ private fun EditorScreen() {
                 val targetIndex = objects.indexOfFirst { it.id == hit.objectId }
                 if (targetIndex >= 0) {
                     val old = objects[targetIndex]
-                    if (hit.isSkinned || old.boneName != null || old.skinBoneNames.isNotEmpty()) {
-                        if (!skinSculptWarningShown) {
-                            skinSculptWarningShown = true
-                            scope.launch {
-                                snackbar.showSnackbar("Sculpt pada mesh bertulang belum aktif. Pilih mesh yang tidak memakai rig.")
-                            }
-                        }
+                    val source = if (old.customVertices.isEmpty()) {
+                        AstraMeshFactory.create(old.kind).vertices.toList()
                     } else {
-                        val source = if (old.customVertices.isEmpty()) {
-                            AstraMeshFactory.create(old.kind).vertices.toList()
-                        } else {
-                            old.customVertices
-                        }
-                        runCatching {
-                            AstraMeshEditing.sculptBrush(
-                                vertices = source,
-                                center = hit.localHitPoint,
-                                radius = brushRadius,
-                                strength = brushStrength,
-                                mode = brushMode
-                            )
-                        }.onSuccess { mesh ->
-                            objects[targetIndex] = old.copy(
-                                customVertices = mesh,
-                                meshRevision = old.meshRevision + 1
-                            )
-                        }.onFailure { error ->
-                            scope.launch { snackbar.showSnackbar("Sculpt: " + error.message) }
-                        }
+                        old.customVertices
+                    }
+                    runCatching {
+                        AstraMeshEditing.sculptBrush(
+                            vertices = source,
+                            center = hit.localHitPoint,
+                            radius = brushRadius,
+                            strength = brushStrength,
+                            mode = brushMode
+                        )
+                    }.onSuccess { mesh ->
+                        objects[targetIndex] = old.copy(
+                            customVertices = mesh,
+                            meshRevision = old.meshRevision + 1
+                        )
+                    }.onFailure { error ->
+                        scope.launch { snackbar.showSnackbar("Sculpt: " + error.message) }
                     }
                 }
             } else {
@@ -649,7 +639,7 @@ private fun EditorScreen() {
             if (editorMode == "SCULPT") {
                 SectionTitle("SCULPT BRUSH")
                 Text(
-                    "Sentuh dan geser pada mesh yang tidak memakai rig. Brush bekerja lokal pada permukaan; mesh bertulang sementara dilindungi.",
+                    "Sentuh dan geser untuk membentuk permukaan. Pada karakter rigged, sculpt mengubah bind mesh dan mempertahankan bobot tulangnya.",
                     color = Color(0xFF8FA4C1), fontSize = 11.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -676,9 +666,6 @@ private fun EditorScreen() {
                     onValueChange = { brushStrength = it },
                     valueRange = 0.02f..0.65f
                 )
-                OutlinedButton(onClick = { skinSculptWarningShown = false }) {
-                    Text("Reset sculpt warning")
-                }
             }
 
             if (editorMode == "EDIT" && selectionMode == "FACE") {
