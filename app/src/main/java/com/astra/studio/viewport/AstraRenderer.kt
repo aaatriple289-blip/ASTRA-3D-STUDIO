@@ -20,6 +20,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
     private var uMvp = 0
     private var uModel = 0
     private var uColor = 0
+    private val meshCache = HashMap<String, Pair<FloatBuffer, Int>>()
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val vp = FloatArray(16)
@@ -73,15 +74,20 @@ class AstraRenderer : GLSurfaceView.Renderer {
             GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
             GLES20.glUniform4f(uColor, obj.color.getOrElse(0) { 0.7f }, obj.color.getOrElse(1) { 0.7f },
                 obj.color.getOrElse(2) { 0.7f }, obj.color.getOrElse(3) { 1f })
-            val data = AstraMeshFactory.create(obj.kind).vertices
-            val buffer: FloatBuffer = ByteBuffer.allocateDirect(data.size * 4)
-                .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(data); position(0) }
+            val cached = meshCache.getOrPut(obj.kind) {
+                val data = AstraMeshFactory.create(obj.kind).vertices
+                val buffer = ByteBuffer.allocateDirect(data.size * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(data); position(0) }
+                Pair(buffer, data.size / 6)
+            }
+            val buffer = cached.first
+            buffer.position(0)
             GLES20.glEnableVertexAttribArray(aPosition)
             GLES20.glEnableVertexAttribArray(aNormal)
             GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, 24, buffer)
             buffer.position(3)
             GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, 24, buffer)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, data.size / 6)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cached.second)
             GLES20.glDisableVertexAttribArray(aPosition)
             GLES20.glDisableVertexAttribArray(aNormal)
         }
