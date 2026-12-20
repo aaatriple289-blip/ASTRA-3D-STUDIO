@@ -35,7 +35,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Animation tools | Basic clips and keyframes | Prototype; graph editor, NLA and root motion pending |
 | Physics / simulation | Rigid body, cloth, particles and fluids | Not implemented |
 | Compositing | Node-based compositing graph | Not implemented |
-| Interchange | GLB export includes scene meshes, rigid skin joints and keyframed bone rotations; import and round-trip validation pending | In progress |
+| Interchange | GLB import/export for static meshes and ASTRA's rigid bone attachments/rotation clips | Prototype; multi-weight skin import and independent round-trip validation pending |
 | Asset library | Curated licensed models, materials, HDRIs, brushes and animation packs | Not implemented |
 | Mobile performance | Geometry cache and primitive budgets | Initial optimization; device profiling pending |
 

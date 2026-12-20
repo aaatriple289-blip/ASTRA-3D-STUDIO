@@ -39,6 +39,14 @@ object GltfExporter {
             stream.write(buffer.array())
             return offset to (values.size * 2)
         }
+        fun uints(values: IntArray): Pair<Int, Int> {
+            align4()
+            val offset = size
+            val buffer = java.nio.ByteBuffer.allocate(values.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            values.forEach { buffer.putInt(it) }
+            stream.write(buffer.array())
+            return offset to (values.size * 4)
+        }
         fun bytes(): ByteArray = stream.toByteArray()
     }
 
@@ -183,9 +191,16 @@ object GltfExporter {
             val normalView = addView(normalOffset, normalLength, 34962)
             val normalAccessor = addAccessor(normalView, 5126, count, "VEC3")
 
-            val (indexOffset, indexLength) = binary.ushorts(IntArray(count) { it })
-            val indexView = addView(indexOffset, indexLength, 34963)
-            val indexAccessor = addAccessor(indexView, 5123, count, "SCALAR")
+            val indexData = IntArray(count) { it }
+            val indexOffsetAndLength = if (count <= 65535) {
+                val value = binary.ushorts(indexData)
+                Triple(value.first, value.second, 5123)
+            } else {
+                val value = binary.uints(indexData)
+                Triple(value.first, value.second, 5125)
+            }
+            val indexView = addView(indexOffsetAndLength.first, indexOffsetAndLength.second, 34963)
+            val indexAccessor = addAccessor(indexView, indexOffsetAndLength.third, count, "SCALAR")
 
             var jointAccessor: Int? = null
             var weightAccessor: Int? = null

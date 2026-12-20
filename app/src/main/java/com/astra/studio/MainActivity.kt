@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.astra.studio.ai.OpenAICompatibleAdapter
 import com.astra.studio.export.GltfExporter
+import com.astra.studio.importer.GltfImporter
 import com.astra.studio.model.AstraAnimationClip
 import com.astra.studio.model.AstraAnimationFactory
 import com.astra.studio.model.AstraBone
@@ -146,6 +147,29 @@ private fun EditorScreen() {
         }
     }
 
+    val importGlb = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) runCatching {
+            val imported = context.contentResolver.openInputStream(uri)?.use { GltfImporter.read(it) }
+                ?: error("Tidak dapat membuka GLB")
+            objects.clear()
+            objects.addAll(imported.objects)
+            rig = imported.rig
+            animations = imported.animations
+            selectedId = objects.firstOrNull()?.id.orEmpty()
+            selectedBone = rig.bones.firstOrNull()?.name ?: "root"
+            activeAnimationIndex = 0
+            currentFrame = 0f
+            playing = false
+            scope.launch {
+                snackbar.showSnackbar(
+                    "Impor GLB selesai: ${objects.size} mesh, ${rig.bones.size} bone, ${animations.size} clip"
+                )
+            }
+        }.onFailure { error ->
+            scope.launch { snackbar.showSnackbar("Impor GLB gagal: " + error.message) }
+        }
+    }
+
     val exportGlb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { uri: Uri? ->
         if (uri != null) runCatching {
             context.contentResolver.openOutputStream(uri)?.use {
@@ -232,7 +256,8 @@ private fun EditorScreen() {
                 OutlinedButton(onClick = {
                     openProject.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }) { Text("Open") }
-                OutlinedButton(onClick = { exportGlb.launch("astra-static-scene.glb") }) { Text("Export GLB") }
+                OutlinedButton(onClick = { importGlb.launch(arrayOf("model/gltf-binary", "application/octet-stream", "*/*")) }) { Text("Import GLB") }
+                OutlinedButton(onClick = { exportGlb.launch("astra-character.glb") }) { Text("Export GLB") }
             }
 
             SectionTitle("REAL-TIME 3D VIEWPORT")
