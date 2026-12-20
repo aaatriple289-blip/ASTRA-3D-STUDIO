@@ -382,6 +382,28 @@ private fun EditorScreen() {
         }
     }
 
+    fun changeSelectedFaceTopology(extrude: Boolean) {
+        if (selectedIndex < 0 || selectionMode != "FACE" || componentCount <= 0) return
+        val old = objects[selectedIndex]
+        if (old.boneName != null || old.skinBoneNames.isNotEmpty()) {
+            scope.launch { snackbar.showSnackbar("Topology edit pada mesh rigged belum tersedia.") }
+            return
+        }
+        runCatching {
+            if (extrude) AstraMeshTopology.extrudeFace(selectedMesh, activeComponentIndex, 0.25f)
+            else AstraMeshTopology.insetFace(selectedMesh, activeComponentIndex, 0.15f)
+        }.onSuccess { mesh ->
+            objects[selectedIndex] = old.copy(
+                customVertices = mesh,
+                uvCoordinates = emptyList(),
+                meshRevision = old.meshRevision + 1
+            )
+            componentIndex = 0
+        }.onFailure { error ->
+            scope.launch { snackbar.showSnackbar("Topology edit: " + error.message) }
+        }
+    }
+
     fun transformEditComponent(axis: Int, direction: Float) {
         if (selectedIndex < 0 || componentCount <= 0) return
         val old = objects[selectedIndex]
@@ -646,6 +668,22 @@ private fun EditorScreen() {
                 )
                 OutlinedButton(onClick = { skinSculptWarningShown = false }) {
                     Text("Reset sculpt warning")
+                }
+            }
+
+            if (editorMode == "EDIT" && selectionMode == "FACE") {
+                SectionTitle("FACE TOPOLOGY")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { changeSelectedFaceTopology(extrude = true) },
+                        enabled = selectedIndex >= 0 && componentCount > 0 &&
+                            selected?.boneName == null && selected?.skinBoneNames?.isEmpty() == true
+                    ) { Text("Extrude Face") }
+                    OutlinedButton(
+                        onClick = { changeSelectedFaceTopology(extrude = false) },
+                        enabled = selectedIndex >= 0 && componentCount > 0 &&
+                            selected?.boneName == null && selected?.skinBoneNames?.isEmpty() == true
+                    ) { Text("Inset Face") }
                 }
             }
 

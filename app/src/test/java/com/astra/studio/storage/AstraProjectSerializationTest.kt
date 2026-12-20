@@ -41,6 +41,7 @@ class AstraProjectSerializationTest {
         assertEquals(source.metallic, decoded.objects.single().metallic, 0f)
         assertEquals(source.roughness, decoded.objects.single().roughness, 0f)
         assertEquals(source.uvCoordinates, decoded.objects.single().uvCoordinates)
+        assertEquals(source.uvCoordinates, decoded.objects.single().uvCoordinates)
     }
 
     @Test

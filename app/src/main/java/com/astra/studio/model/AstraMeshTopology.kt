@@ -104,6 +104,108 @@ object AstraMeshTopology {
         return AstraMeshEditing.inflate(output.toList(), 0f)
     }
 
+    fun extrudeFace(vertices: List<Float>, faceIndex: Int, distance: Float): List<Float> {
+        require(vertices.size >= 18 && vertices.size % 18 == 0) {
+            "Extrude membutuhkan triangle mesh."
+        }
+        require(distance.isFinite() && kotlin.math.abs(distance) > 0.0001f) {
+            "Jarak extrude harus bukan nol."
+        }
+        val faceCount = vertices.size / 18
+        require(faceIndex in 0 until faceCount) { "Face index di luar rentang." }
+        val faceStart = faceIndex * 18
+        val sourceFace = Array(3) { corner ->
+            val offset = faceStart + corner * 6
+            FloatArray(6) { component -> vertices[offset + component] }
+        }
+
+        val a = sourceFace[0]
+        val b = sourceFace[1]
+        val d = sourceFace[2]
+        val ab = floatArrayOf(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        val ad = floatArrayOf(d[0] - a[0], d[1] - a[1], d[2] - a[2])
+        val normal = normalize(floatArrayOf(
+            ab[1] * ad[2] - ab[2] * ad[1],
+            ab[2] * ad[0] - ab[0] * ad[2],
+            ab[0] * ad[1] - ab[1] * ad[0]
+        ))
+        val top = Array(3) { corner ->
+            sourceFace[corner].copyOf().also { p ->
+                p[0] += normal[0] * distance
+                p[1] += normal[1] * distance
+                p[2] += normal[2] * distance
+            }
+        }
+
+        val output = ArrayList<Float>(vertices.size + 6 * 18)
+        for (index in 0 until faceCount) {
+            if (index == faceIndex) continue
+            val start = index * 18
+            for (component in 0 until 18) output.add(vertices[start + component])
+        }
+
+        appendTriangle(output, top[0], top[1], top[2])
+        for (edge in 0..2) {
+            val next = (edge + 1) % 3
+            appendTriangle(output, sourceFace[edge], sourceFace[next], top[next])
+            appendTriangle(output, sourceFace[edge], top[next], top[edge])
+        }
+        return AstraMeshEditing.inflate(output, 0f)
+    }
+
+    fun insetFace(vertices: List<Float>, faceIndex: Int, amount: Float): List<Float> {
+        require(vertices.size >= 18 && vertices.size % 18 == 0) {
+            "Inset membutuhkan triangle mesh."
+        }
+        require(amount.isFinite() && amount in 0.01f..0.9f) {
+            "Inset harus di antara 0.01 dan 0.9."
+        }
+        val faceCount = vertices.size / 18
+        require(faceIndex in 0 until faceCount) { "Face index di luar rentang." }
+        val faceStart = faceIndex * 18
+        val sourceFace = Array(3) { corner ->
+            val offset = faceStart + corner * 6
+            FloatArray(6) { component -> vertices[offset + component] }
+        }
+        val center = FloatArray(3)
+        for (corner in 0..2) {
+            for (axis in 0..2) center[axis] += sourceFace[corner][axis] / 3f
+        }
+        val inner = Array(3) { corner ->
+            sourceFace[corner].copyOf().also { p ->
+                for (axis in 0..2) {
+                    p[axis] = center[axis] + (p[axis] - center[axis]) * (1f - amount)
+                }
+            }
+        }
+
+        val output = ArrayList<Float>(vertices.size + 6 * 18)
+        for (index in 0 until faceCount) {
+            if (index == faceIndex) continue
+            val start = index * 18
+            for (component in 0 until 18) output.add(vertices[start + component])
+        }
+
+        appendTriangle(output, inner[0], inner[1], inner[2])
+        for (edge in 0..2) {
+            val next = (edge + 1) % 3
+            appendTriangle(output, sourceFace[edge], sourceFace[next], inner[next])
+            appendTriangle(output, sourceFace[edge], inner[next], inner[edge])
+        }
+        return AstraMeshEditing.inflate(output, 0f)
+    }
+
+    private fun appendTriangle(target: MutableList<Float>, a: FloatArray, b: FloatArray, c: FloatArray) {
+        listOf(a, b, c).forEach { vertex ->
+            for (component in 0 until 6) target.add(vertex[component])
+        }
+    }
+
+    private fun normalize(vector: FloatArray): FloatArray {
+        val length = kotlin.math.sqrt(vector.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.00001f)
+        return FloatArray(vector.size) { vector[it] / length }
+    }
+
     /**
      * Maps a ray-hit triangle to the nearest editable vertex or edge.
      * triangleWorldPoints and hitWorldPoint are in the same world-space coordinate system.

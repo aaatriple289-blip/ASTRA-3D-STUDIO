@@ -24,7 +24,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Smooth skin weights | GPU vertex skinning with up to four influences; current procedural character blends two adjacent bones per vertex | Prototype; weight-paint editing and broader device validation pending |
 | Sculpt mode | Local Inflate, Deflate, Smooth and Pinch brush dabs from viewport touch, plus mesh-wide operations and triangle subdivision | Basic brush prototype for unrigged meshes; symmetry, remesh and multiresolution pending |
 | Sculpt on rigged characters | Skin-aware sculpting that preserves weights and rest-pose data | Not implemented |
-| Edit mode | Vertex/edge/face component counts, viewport ray picking, indexed component selection and component transforms on triangle meshes | Prototype; edge loop/ring selection and topology creation/deletion pending |
+| Edit mode | Vertex/edge/face counts, viewport ray picking, component transforms, triangular face extrude and inset | Prototype; loop/ring selection, edge bevel/loop cut, dissolve and arbitrary topology tools pending |
 | UV mapping/editor | Planar, cylindrical and spherical projection, UV wireframe preview, basic UV translate/scale/rotate, GLB TEXCOORD_0 import/export | Prototype; manual seam editing, island unwrap/packing, pins and distortion metrics pending |
 | Subdivision / modifiers | Non-destructive modifier stack and modifier evaluation | Not implemented |
 | UV editor | UV unwrap, island selection, packing and pinning | Not implemented |
