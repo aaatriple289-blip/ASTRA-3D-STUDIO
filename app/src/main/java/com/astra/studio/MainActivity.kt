@@ -107,6 +107,10 @@ private fun EditorScreen() {
     var editorMode by remember { mutableStateOf("OBJECT") }
     var selectionMode by remember { mutableStateOf("VERTEX") }
     var componentIndex by remember { mutableIntStateOf(0) }
+    var brushMode by remember { mutableStateOf("INFLATE") }
+    var brushRadius by remember { mutableFloatStateOf(0.55f) }
+    var brushStrength by remember { mutableFloatStateOf(0.18f) }
+    var skinSculptWarningShown by remember { mutableStateOf(false) }
     var activeAnimationIndex by remember { mutableIntStateOf(0) }
     var currentFrame by remember { mutableFloatStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
@@ -213,15 +217,49 @@ private fun EditorScreen() {
         glView.updateAnimationFrame(currentFrame)
     }
 
-    LaunchedEffect(Unit) {
-        glView.setPickListener { objectId, component ->
-            selectedId = objectId
-            componentIndex = if (component >= 0) component else 0
+    LaunchedEffect(editorMode, selectionMode, brushMode, brushRadius, brushStrength) {
+        glView.configurePicking(editorMode, selectionMode)
+        glView.setPickListener { hit ->
+            if (editorMode == "SCULPT") {
+                val targetIndex = objects.indexOfFirst { it.id == hit.objectId }
+                if (targetIndex >= 0) {
+                    val old = objects[targetIndex]
+                    if (hit.isSkinned || old.boneName != null || old.skinBoneNames.isNotEmpty()) {
+                        if (!skinSculptWarningShown) {
+                            skinSculptWarningShown = true
+                            scope.launch {
+                                snackbar.showSnackbar("Sculpt pada mesh bertulang belum aktif. Pilih mesh yang tidak memakai rig.")
+                            }
+                        }
+                    } else {
+                        val source = if (old.customVertices.isEmpty()) {
+                            AstraMeshFactory.create(old.kind).vertices.toList()
+                        } else {
+                            old.customVertices
+                        }
+                        runCatching {
+                            AstraMeshEditing.sculptBrush(
+                                vertices = source,
+                                center = hit.localHitPoint,
+                                radius = brushRadius,
+                                strength = brushStrength,
+                                mode = brushMode
+                            )
+                        }.onSuccess { mesh ->
+                            objects[targetIndex] = old.copy(
+                                customVertices = mesh,
+                                meshRevision = old.meshRevision + 1
+                            )
+                        }.onFailure { error ->
+                            scope.launch { snackbar.showSnackbar("Sculpt: " + error.message) }
+                        }
+                    }
+                }
+            } else {
+                selectedId = hit.objectId
+                componentIndex = if (hit.componentIndex >= 0) hit.componentIndex else 0
+            }
         }
-    }
-
-    LaunchedEffect(editorMode, selectionMode) {
-        glView.configurePicking(editorMode == "EDIT", selectionMode)
     }
 
     LaunchedEffect(playing, activeAnimationIndex, animations) {
@@ -487,13 +525,13 @@ private fun EditorScreen() {
 
             SectionTitle("OBJECT / EDIT MODE")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("OBJECT", "EDIT").forEach { mode ->
+                listOf("OBJECT", "EDIT", "SCULPT").forEach { mode ->
                     Button(
                         onClick = { editorMode = mode },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (editorMode == mode) Color(0xFF315B8C) else Color(0xFF202A38)
                         )
-                    ) { Text(if (mode == "OBJECT") "Object Mode" else "Edit Mode") }
+                    ) { Text(when (mode) { "OBJECT" -> "Object"; "EDIT" -> "Edit"; else -> "Sculpt" }) }
                 }
             }
             if (editorMode == "EDIT") {
@@ -528,6 +566,41 @@ private fun EditorScreen() {
                     )
                 }
             }
+            if (editorMode == "SCULPT") {
+                SectionTitle("SCULPT BRUSH")
+                Text(
+                    "Sentuh dan geser pada mesh yang tidak memakai rig. Brush bekerja lokal pada permukaan; mesh bertulang sementara dilindungi.",
+                    color = Color(0xFF8FA4C1), fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("INFLATE", "DEFLATE", "SMOOTH", "PINCH").forEach { mode ->
+                        OutlinedButton(
+                            onClick = { brushMode = mode },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (brushMode == mode) Color(0xFF315B8C) else Color(0xFF151D29),
+                                contentColor = Color.White
+                            )
+                        ) { Text(mode) }
+                    }
+                }
+                Text("Radius: ${"%.2f".format(brushRadius)}", color = Color(0xFFB8C8DD), fontSize = 11.sp)
+                Slider(
+                    value = brushRadius,
+                    onValueChange = { brushRadius = it },
+                    valueRange = 0.12f..1.8f
+                )
+                Text("Strength: ${"%.2f".format(brushStrength)}", color = Color(0xFFB8C8DD), fontSize = 11.sp)
+                Slider(
+                    value = brushStrength,
+                    onValueChange = { brushStrength = it },
+                    valueRange = 0.02f..0.65f
+                )
+                OutlinedButton(onClick = { skinSculptWarningShown = false }) {
+                    Text("Reset sculpt warning")
+                }
+            }
+
             SectionTitle("TRANSFORM")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
@@ -555,11 +628,11 @@ private fun EditorScreen() {
                     OutlinedButton(onClick = {
                         if (editorMode == "EDIT") transformEditComponent(axis, 1f)
                         else transformObjectAxis(axis, 1f)
-                    }, enabled = selectedIndex >= 0 && (editorMode == "OBJECT" || componentCount > 0)) { Text("+$label") }
+                    }, enabled = selectedIndex >= 0 && editorMode != "SCULPT" && (editorMode == "OBJECT" || componentCount > 0)) { Text("+$label") }
                     OutlinedButton(onClick = {
                         if (editorMode == "EDIT") transformEditComponent(axis, -1f)
                         else transformObjectAxis(axis, -1f)
-                    }, enabled = selectedIndex >= 0 && (editorMode == "OBJECT" || componentCount > 0)) { Text("-$label") }
+                    }, enabled = selectedIndex >= 0 && editorMode != "SCULPT" && (editorMode == "OBJECT" || componentCount > 0)) { Text("-$label") }
                 }
             }
 

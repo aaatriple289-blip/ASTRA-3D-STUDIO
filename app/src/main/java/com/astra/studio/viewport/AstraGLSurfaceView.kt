@@ -62,6 +62,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 previousX = event.x
                 previousY = event.y
                 downX = event.x
@@ -102,6 +103,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 movedSinceDown = true
                 return true
             }

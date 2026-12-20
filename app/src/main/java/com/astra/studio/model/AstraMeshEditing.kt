@@ -22,6 +22,144 @@ object AstraMeshEditing {
         return recalculateNormals(output).toList()
     }
 
+    /**
+     * Localized sculpt dab in mesh-local coordinates.
+     * The input is a triangle list; coincident corners move together.
+     */
+    fun sculptBrush(
+        vertices: List<Float>,
+        center: List<Float>,
+        radius: Float,
+        strength: Float,
+        mode: String
+    ): List<Float> {
+        requireMesh(vertices)
+        require(center.size >= 3 && center.take(3).all { it.isFinite() }) {
+            "Titik brush tidak valid."
+        }
+        require(radius.isFinite() && radius > 0.001f) { "Radius brush harus lebih besar dari nol." }
+        require(strength.isFinite()) { "Strength brush tidak valid." }
+
+        val data = vertices.toFloatArray()
+        val neighbors = HashMap<Key, MutableSet<Key>>()
+        val positions = HashMap<Key, FloatArray>()
+        val normals = HashMap<Key, FloatArray>()
+        val expandedKeys = ArrayList<Key>(data.size / 6)
+
+        fun keyAt(offset: Int): Key {
+            val key = Key(
+                (data[offset] * 10000f).toInt(),
+                (data[offset + 1] * 10000f).toInt(),
+                (data[offset + 2] * 10000f).toInt()
+            )
+            positions.putIfAbsent(key, floatArrayOf(data[offset], data[offset + 1], data[offset + 2]))
+            val n = normals.getOrPut(key) { FloatArray(3) }
+            n[0] += data[offset + 3]
+            n[1] += data[offset + 4]
+            n[2] += data[offset + 5]
+            return key
+        }
+
+        var offset = 0
+        while (offset < data.size) {
+            val a = keyAt(offset)
+            val b = keyAt(offset + 6)
+            val c = keyAt(offset + 12)
+            expandedKeys.add(a)
+            expandedKeys.add(b)
+            expandedKeys.add(c)
+            neighbors.getOrPut(a) { linkedSetOf() }.addAll(listOf(b, c))
+            neighbors.getOrPut(b) { linkedSetOf() }.addAll(listOf(a, c))
+            neighbors.getOrPut(c) { linkedSetOf() }.addAll(listOf(a, b))
+            offset += 18
+        }
+
+        normals.forEach { (_, n) ->
+            val length = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).coerceAtLeast(0.00001f)
+            n[0] /= length
+            n[1] /= length
+            n[2] /= length
+        }
+
+        val centerX = center[0]
+        val centerY = center[1]
+        val centerZ = center[2]
+        val brushRadius = radius.coerceIn(0.001f, 100f)
+        val amount = strength.coerceIn(-1f, 1f)
+        val newPositions = HashMap<Key, FloatArray>()
+        val modeName = mode.uppercase()
+
+        positions.forEach { (key, position) ->
+            val dx = position[0] - centerX
+            val dy = position[1] - centerY
+            val dz = position[2] - centerZ
+            val distance = sqrt(dx * dx + dy * dy + dz * dz)
+            if (distance >= brushRadius) {
+                newPositions[key] = position
+                return@forEach
+            }
+
+            val normalizedDistance = (distance / brushRadius).coerceIn(0f, 1f)
+            val linearFalloff = 1f - normalizedDistance
+            val falloff = linearFalloff * linearFalloff * (3f - 2f * linearFalloff)
+            val influence = amount * falloff
+            val updated = position.copyOf()
+
+            when (modeName) {
+                "INFLATE", "DEFLATE" -> {
+                    val normal = normals.getValue(key)
+                    val direction = if (modeName == "DEFLATE") -1f else 1f
+                    updated[0] += normal[0] * influence * direction
+                    updated[1] += normal[1] * influence * direction
+                    updated[2] += normal[2] * influence * direction
+                }
+                "PINCH" -> {
+                    val directionLength = distance.coerceAtLeast(0.00001f)
+                    updated[0] -= (dx / directionLength) * influence
+                    updated[1] -= (dy / directionLength) * influence
+                    updated[2] -= (dz / directionLength) * influence
+                }
+                "SMOOTH" -> {
+                    val adjacent = neighbors[key].orEmpty()
+                    if (adjacent.isNotEmpty()) {
+                        var ax = 0f
+                        var ay = 0f
+                        var az = 0f
+                        var count = 0
+                        adjacent.forEach { neighbor ->
+                            val p = positions[neighbor]
+                            if (p != null) {
+                                ax += p[0]
+                                ay += p[1]
+                                az += p[2]
+                                count++
+                            }
+                        }
+                        if (count > 0) {
+                            val blend = influence.coerceIn(0f, 1f)
+                            updated[0] = position[0] * (1f - blend) + (ax / count) * blend
+                            updated[1] = position[1] * (1f - blend) + (ay / count) * blend
+                            updated[2] = position[2] * (1f - blend) + (az / count) * blend
+                        }
+                    }
+                }
+                else -> error("Brush sculpt tidak dikenal: $mode")
+            }
+            newPositions[key] = updated
+        }
+
+        val output = data.copyOf()
+        for (vertex in expandedKeys.indices) {
+            val key = expandedKeys[vertex]
+            val position = newPositions[key] ?: continue
+            val base = vertex * 6
+            output[base] = position[0]
+            output[base + 1] = position[1]
+            output[base + 2] = position[2]
+        }
+        return recalculateNormals(output).toList()
+    }
+
     fun smooth(vertices: List<Float>, amount: Float = 0.25f): List<Float> {
         requireMesh(vertices)
         val data = vertices.toFloatArray()

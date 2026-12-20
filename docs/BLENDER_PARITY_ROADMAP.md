@@ -21,8 +21,8 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Basic animation | Idle, Walk, Run, timeline playback/scrub and manual bone keyframes | Prototype |
 | Rigid bone attachment | Legacy single-joint mesh attachment | Supported for older project data |
 | Smooth skin weights | GPU vertex skinning with up to four influences; current procedural character blends two adjacent bones per vertex | Prototype; weight-paint editing and broader device validation pending |
-| Sculpt mode | Inflate, deflate, smooth and triangle subdivision on saved editable mesh data | Basic tools implemented |
-| Sculpt brush workflow | Screen-space brush, symmetry, remesh and multiresolution | Not implemented |
+| Sculpt mode | Local Inflate, Deflate, Smooth and Pinch brush dabs from viewport touch, plus mesh-wide operations and triangle subdivision | Basic brush prototype for unrigged meshes; symmetry, remesh and multiresolution pending |
+| Sculpt on rigged characters | Skin-aware sculpting that preserves weights and rest-pose data | Not implemented |
 | Edit mode | Vertex/edge/face component counts, viewport ray picking, indexed component selection and component transforms on triangle meshes | Prototype; edge loop/ring selection and topology creation/deletion pending |
 | Subdivision / modifiers | Non-destructive modifier stack and modifier evaluation | Not implemented |
 | UV editor | UV unwrap, island selection, packing and pinning | Not implemented |

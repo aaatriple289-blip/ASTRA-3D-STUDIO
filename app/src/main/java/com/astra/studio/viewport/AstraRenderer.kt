@@ -70,7 +70,12 @@ class AstraRenderer : GLSurfaceView.Renderer {
         frame = animationFrame
     }
 
-    data class PickResult(val objectId: String, val componentIndex: Int)
+    data class PickResult(
+        val objectId: String,
+        val componentIndex: Int,
+        val localHitPoint: List<Float>,
+        val isSkinned: Boolean
+    )
 
     /**
      * CPU ray picker. Called on the GL thread so the scene snapshot and pose matrices
@@ -128,6 +133,8 @@ class AstraRenderer : GLSurfaceView.Renderer {
         var bestTriangle = -1
         var bestPoints: List<FloatArray> = emptyList()
         var bestHit = FloatArray(3)
+        var bestModelMatrix = FloatArray(16)
+        var bestIsSkinned = false
 
         objects.forEach { obj ->
             val source = if (obj.customVertices.isEmpty()) {
@@ -187,6 +194,8 @@ class AstraRenderer : GLSurfaceView.Renderer {
                         rayOrigin[1] + rayDirection[1] * distanceAlongRay,
                         rayOrigin[2] + rayDirection[2] * distanceAlongRay
                     )
+                    System.arraycopy(model, 0, bestModelMatrix, 0, 16)
+                    bestIsSkinned = skinned || obj.boneName != null
                 }
             }
         }
@@ -208,7 +217,17 @@ class AstraRenderer : GLSurfaceView.Renderer {
                 bestHit
             )
         }
-        return PickResult(hitObject.id, component)
+        val localHit = FloatArray(4)
+        val inverseModel = FloatArray(16)
+        val worldHit = floatArrayOf(bestHit[0], bestHit[1], bestHit[2], 1f)
+        val localPoint = if (Matrix.invertM(inverseModel, 0, bestModelMatrix, 0)) {
+            Matrix.multiplyMV(localHit, 0, inverseModel, 0, worldHit, 0)
+            val w = localHit[3].takeIf { kotlin.math.abs(it) > 0.000001f } ?: 1f
+            listOf(localHit[0] / w, localHit[1] / w, localHit[2] / w)
+        } else {
+            listOf(bestHit[0], bestHit[1], bestHit[2])
+        }
+        return PickResult(hitObject.id, component, localPoint, bestIsSkinned)
     }
 
     private fun transformSkinnedPosition(
