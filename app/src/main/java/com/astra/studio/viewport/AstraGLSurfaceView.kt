@@ -37,6 +37,11 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
         sceneRenderer.setScene(objects, bones, animation, frame)
     }
 
+    fun updateAnimationFrame(frame: Float) {
+        sceneRenderer.setFrame(frame)
+        requestRender()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {

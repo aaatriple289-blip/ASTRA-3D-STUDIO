@@ -67,6 +67,8 @@ import com.astra.studio.storage.AstraProjectStore
 import com.astra.studio.viewport.AstraGLSurfaceView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import androidx.compose.runtime.snapshotFlow
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -181,8 +183,14 @@ private fun EditorScreen() {
         }
     }
 
-    LaunchedEffect(objects.toList(), rig, activeAnimation, currentFrame) {
-        glView.syncScene(objects.toList(), rig.bones, activeAnimation, currentFrame)
+    LaunchedEffect(Unit) {
+        snapshotFlow { Triple(objects.toList(), rig, activeAnimation) }.collect { (scene, currentRig, currentClip) ->
+            glView.syncScene(scene, currentRig.bones, currentClip, 0f)
+        }
+    }
+
+    LaunchedEffect(currentFrame) {
+        glView.updateAnimationFrame(currentFrame)
     }
 
     LaunchedEffect(playing, activeAnimationIndex, animations) {
@@ -216,9 +224,9 @@ private fun EditorScreen() {
     fun updateBoneRotation(axis: Int, amount: Float) {
         rig = rig.copy(bones = rig.bones.map { bone ->
             if (bone.name == selectedBone) {
-                val rotation = bone.rotation.toMutableList()
+                val rotation = bone.poseRotation.toMutableList()
                 rotation[axis] = rotation[axis] + amount
-                bone.copy(rotation = rotation)
+                bone.copy(poseRotation = rotation)
             } else bone
         })
     }
@@ -226,7 +234,7 @@ private fun EditorScreen() {
     fun addKeyframe() {
         val animation = activeAnimation ?: return
         val bone = activeBone ?: return
-        val key = AstraKeyframe(currentFrame.toInt(), bone.name, bone.rotation)
+        val key = AstraKeyframe(currentFrame.toInt(), bone.name, bone.poseRotation)
         val updated = animation.copy(
             keyframes = animation.keyframes.filterNot {
                 it.frame == key.frame && it.boneName == key.boneName
@@ -285,7 +293,7 @@ private fun EditorScreen() {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Create Rigged Human Base") }
             Text(
-                "Membuat base human low-cost dengan hierarki 17 tulang dan klip Idle, Walk, Run. Bagian tubuh adalah mesh terpisah yang dipasang kaku ke tulang (rig segment). Ini belum deformasi skin-weight halus atau karakter fotorealistis.",
+                "Membuat base human low-cost dengan 17 tulang, bobot skin dua-tulang per vertex, serta klip Idle, Walk, Run. Ini karakter prosedural untuk pengembangan, belum model fotorealistis atau auto-rig untuk mesh sembarang.",
                 color = Color(0xFF8FA4C1), fontSize = 11.sp
             )
 
@@ -315,7 +323,7 @@ private fun EditorScreen() {
                     }
                     OutlinedButton(onClick = {
                         rig = rig.copy(bones = rig.bones.map {
-                            if (it.name == selectedBone) it.copy(rotation = listOf(0f, 0f, 0f)) else it
+                            if (it.name == selectedBone) it.copy(poseRotation = listOf(0f, 0f, 0f)) else it
                         })
                     }) { Text("Reset") }
                 }
@@ -467,13 +475,16 @@ private fun EditorScreen() {
                 OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.inflate(it, 0.035f) } }, enabled = selectedIndex >= 0) { Text("Inflate") }
                 OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.inflate(it, -0.035f) } }, enabled = selectedIndex >= 0) { Text("Deflate") }
                 OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.smooth(it, 0.22f) } }, enabled = selectedIndex >= 0) { Text("Smooth") }
-                OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.subdivide(it) } }, enabled = selectedIndex >= 0) { Text("Subdivide") }
+                OutlinedButton(
+                    onClick = { editSelectedMesh { AstraMeshEditing.subdivide(it) } },
+                    enabled = selectedIndex >= 0 && selected?.skinBoneNames?.isEmpty() == true
+                ) { Text("Subdivide") }
                 OutlinedButton(onClick = {
                     if (selectedIndex >= 0) {
                         val old = objects[selectedIndex]
                         objects[selectedIndex] = old.copy(customVertices = emptyList(), meshRevision = old.meshRevision + 1)
                     }
-                }, enabled = selected?.customVertices?.isNotEmpty() == true) { Text("Reset Mesh") }
+                }, enabled = selected?.customVertices?.isNotEmpty() == true && selected?.skinBoneNames?.isEmpty() == true) { Text("Reset Mesh") }
             }
 
             SectionTitle("PBR MATERIAL")

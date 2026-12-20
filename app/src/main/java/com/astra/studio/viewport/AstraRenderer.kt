@@ -65,6 +65,10 @@ class AstraRenderer : GLSurfaceView.Renderer {
         frame = animationFrame
     }
 
+    fun setFrame(animationFrame: Float) {
+        frame = animationFrame
+    }
+
     fun orbit(dx: Float, dy: Float) {
         yaw += dx * 0.008f
         pitch = (pitch + dy * 0.008f).coerceIn(-1.35f, 1.35f)
@@ -110,8 +114,8 @@ class AstraRenderer : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(uView, 1, false, view, 0)
         GLES20.glUniformMatrix4fv(uProjection, 1, false, projection, 0)
 
-        val currentBoneWorld = buildBoneMatrices(bones, clip, frame)
-        val restBoneWorld = buildBoneMatrices(bones, null, 0f)
+        val currentBoneWorld = buildBoneMatrices(bones, clip, frame, applyPose = true)
+        val restBoneWorld = buildBoneMatrices(bones, null, 0f, applyPose = false)
         val boneIndices = bones.mapIndexed { index, bone -> bone.name to index }.toMap()
         buildSkinMatrices(bones, currentBoneWorld, restBoneWorld)
         GLES20.glUniformMatrix4fv(uBoneMatrices, MAX_BONES, false, skinMatrices, 0)
@@ -226,7 +230,8 @@ class AstraRenderer : GLSurfaceView.Renderer {
     private fun buildBoneMatrices(
         rigBones: List<AstraBone>,
         animation: AstraAnimationClip?,
-        currentFrame: Float
+        currentFrame: Float,
+        applyPose: Boolean
     ): Map<String, FloatArray> {
         val byName = rigBones.associateBy { it.name }
         val result = HashMap<String, FloatArray>()
@@ -236,7 +241,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
             result[name]?.let { return it }
             val bone = byName[name] ?: return null
             if (!visiting.add(name)) return null
-            val rotation = sampleRotation(animation, name, currentFrame) ?: bone.rotation
+            val rotation = sampleRotation(animation, name, currentFrame) ?: if (applyPose) bone.poseRotation else bone.rotation
             val local = FloatArray(16)
             buildTransform(local, bone.position, rotation, bone.scale)
             val parent = bone.parent?.let { resolve(it) }

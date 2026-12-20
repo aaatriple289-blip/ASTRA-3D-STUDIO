@@ -47,6 +47,7 @@ data class AstraBone(
     val parent: String? = null,
     val position: List<Float> = listOf(0f, 0f, 0f),
     val rotation: List<Float> = listOf(0f, 0f, 0f),
+    val poseRotation: List<Float> = listOf(0f, 0f, 0f),
     val scale: List<Float> = listOf(1f, 1f, 1f)
 )
 

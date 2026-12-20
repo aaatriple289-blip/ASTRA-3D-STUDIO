@@ -39,9 +39,8 @@ object GltfImporter {
     )
 
     fun read(input: InputStream): ImportResult {
-        val bytes = input.use { it.readBytes() }
+        val bytes = input.use { readBounded(it, MAX_GLB_BYTES) }
         require(bytes.size >= 20) { "File terlalu kecil untuk GLB." }
-        require(bytes.size <= 256 * 1024 * 1024) { "GLB melebihi batas impor 256 MB." }
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         require(header.int == 0x46546C67) { "File bukan GLB." }
         require(header.int == 2) { "Hanya glTF 2.0 yang didukung." }
@@ -86,13 +85,17 @@ object GltfImporter {
             val nodeIndex = jointNodes.getInt(jointIndex)
             nodes.optJSONObject(nodeIndex)?.optString("name").orEmpty().ifBlank { "Bone_$jointIndex" }
         }
-        val jointSet = (0 until jointNodes.length()).map { jointNodes.getInt(it) }.toSet()
-        val boneNameByNode = jointSet.associateWith { nodeIndex ->
-            nodes.optJSONObject(nodeIndex)?.optString("name").orEmpty().ifBlank { "Bone_$nodeIndex" }
+        val jointNodeIndices = (0 until jointNodes.length()).map { jointNodes.getInt(it) }
+        require(jointNodeIndices.size <= MAX_IMPORTED_BONES) {
+            "Armature memiliki lebih dari $MAX_IMPORTED_BONES tulang; impor dibatasi untuk perangkat mobile."
         }
+        val jointSet = jointNodeIndices.toSet()
+        val boneNameByNode = jointNodeIndices.mapIndexed { jointIndex, nodeIndex ->
+            nodeIndex to jointNames[jointIndex]
+        }.toMap()
 
         val bones = ArrayList<AstraBone>()
-        jointSet.forEach { nodeIndex ->
+        jointNodeIndices.forEach { nodeIndex ->
             val node = nodes.getJSONObject(nodeIndex)
             var parentNode = parents[nodeIndex]
             while (parentNode >= 0 && parentNode !in jointSet) parentNode = parents[parentNode]
@@ -143,6 +146,26 @@ object GltfImporter {
                 val metallic = pbr?.optDouble("metallicFactor", 0.0)?.toFloat() ?: 0f
                 val roughness = pbr?.optDouble("roughnessFactor", 0.65)?.toFloat() ?: 0.65f
 
+                val skinIndex = node.optInt("skin", -1)
+                if (skinIndex > 0) {
+                    error("GLB dengan beberapa skin per-scene belum didukung.")
+                }
+                val jointsAccessor = attributes.optInt("JOINTS_0", -1)
+                val weightsAccessor = attributes.optInt("WEIGHTS_0", -1)
+                val rawJoints = if (jointsAccessor in 0 until accessors.length()) {
+                    readIntegerAccessor(jointsAccessor, accessors, bufferViews, bin)
+                } else IntArray(0)
+                val rawWeights = if (weightsAccessor in 0 until accessors.length()) {
+                    readFloatAccessor(weightsAccessor, accessors, bufferViews, bin)
+                } else FloatArray(0)
+                val hasMultiWeightSkin = skinIndex == 0 && jointNames.isNotEmpty() &&
+                    rawJoints.size >= vertexCount * 4 && rawWeights.size >= vertexCount * 4
+                if (skinIndex == 0) {
+                    require(hasMultiWeightSkin) { "Skin GLB harus menyediakan JOINTS_0 dan WEIGHTS_0." }
+                }
+                val importedJointIndices = ArrayList<Int>(indices.size * 4)
+                val importedSkinWeights = ArrayList<Float>(indices.size * 4)
+
                 val meshVertices = ArrayList<Float>(indices.size * 6)
                 var index = 0
                 while (index + 2 < indices.size) {
@@ -175,27 +198,10 @@ object GltfImporter {
                 }
                 if (meshVertices.size < 18) continue
 
-                val skinIndex = node.optInt("skin", -1)
-                val jointsAccessor = attributes.optInt("JOINTS_0", -1)
-                val weightsAccessor = attributes.optInt("WEIGHTS_0", -1)
-                val rawJoints = if (jointsAccessor in 0 until accessors.length()) {
-                    readIntegerAccessor(jointsAccessor, accessors, bufferViews, bin)
-                } else IntArray(0)
-                val rawWeights = if (weightsAccessor in 0 until accessors.length()) {
-                    readFloatAccessor(weightsAccessor, accessors, bufferViews, bin)
-                } else FloatArray(0)
-                val rigidBone = if (skinIndex == 0 && jointNames.isNotEmpty()) {
-                    findRigidBone(attributes, vertexCount, jointNames, accessors, bufferViews, bin)
-                } else null
-                val hasMultiWeightSkin = skinIndex == 0 && rigidBone == null &&
-                    rawJoints.size >= vertexCount * 4 && rawWeights.size >= vertexCount * 4
-                val importedJointIndices = ArrayList<Int>(indices.size * 4)
-                val importedSkinWeights = ArrayList<Float>(indices.size * 4)
-
                 val nodePosition = vec3(node, "translation", listOf(0f, 0f, 0f))
                 val nodeRotation = quaternionToEuler(node.optJSONArray("rotation"))
                 val nodeScale = vec3(node, "scale", listOf(1f, 1f, 1f))
-                val useBoneSpace = rigidBone != null || hasMultiWeightSkin
+                val useBoneSpace = hasMultiWeightSkin
                 val objectName = node.optString("name").ifBlank {
                     mesh.optString("name").ifBlank { "Imported Mesh $meshIndex" }
                 } + if (primitives.length() > 1) " #${primitiveIndex + 1}" else ""
@@ -207,7 +213,7 @@ object GltfImporter {
                     rotation = if (useBoneSpace) listOf(0f, 0f, 0f) else nodeRotation,
                     scale = if (useBoneSpace) listOf(1f, 1f, 1f) else nodeScale,
                     color = color,
-                    boneName = rigidBone,
+                    boneName = null,
                     skinBoneNames = if (hasMultiWeightSkin) jointNames else emptyList(),
                     skinJointIndices = if (hasMultiWeightSkin) importedJointIndices else emptyList(),
                     skinWeights = if (hasMultiWeightSkin) importedSkinWeights else emptyList(),
@@ -220,33 +226,6 @@ object GltfImporter {
 
         val animations = readAnimations(json.optJSONArray("animations"), nodes, accessors, bufferViews, bin)
         return ImportResult(objects, rig, animations)
-    }
-
-    private fun findRigidBone(
-        attributes: JSONObject,
-        vertexCount: Int,
-        jointNames: List<String>,
-        accessors: JSONArray,
-        views: JSONArray,
-        bin: ByteArray
-    ): String? {
-        val jointsAccessor = attributes.optInt("JOINTS_0", -1)
-        val weightsAccessor = attributes.optInt("WEIGHTS_0", -1)
-        if (jointsAccessor !in 0 until accessors.length() || weightsAccessor !in 0 until accessors.length()) return null
-        val joints = readIntegerAccessor(jointsAccessor, accessors, views, bin)
-        val weights = readFloatAccessor(weightsAccessor, accessors, views, bin)
-        if (joints.size < vertexCount * 4 || weights.size < vertexCount * 4) return null
-        var chosen = -1
-        for (vertex in 0 until vertexCount) {
-            var best = 0
-            for (slot in 1..3) {
-                if (weights[vertex * 4 + slot] > weights[vertex * 4 + best]) best = slot
-            }
-            if (weights[vertex * 4 + best] < 0.999f) return null
-            val joint = joints[vertex * 4 + best]
-            if (chosen < 0) chosen = joint else if (chosen != joint) return null
-        }
-        return jointNames.getOrNull(chosen)
     }
 
     private fun readAnimations(
@@ -305,6 +284,20 @@ object GltfImporter {
         return result
     }
 
+    private fun readBounded(input: InputStream, limit: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= limit) { "GLB melebihi batas impor ${limit / (1024 * 1024)} MB." }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
     private fun readFloatAccessor(
         index: Int,
         accessors: JSONArray,
@@ -325,12 +318,22 @@ object GltfImporter {
             for (component in 0 until accessor.components) {
                 val value = when (accessor.componentType) {
                     5126 -> data.getFloat(position)
+                    5120 -> data.get(position).toFloat()
+                    5122 -> data.getShort(position).toFloat()
                     5123 -> data.getShort(position).toInt().and(0xFFFF).toFloat()
                     5121 -> data.get(position).toInt().and(0xFF).toFloat()
                     5125 -> data.getInt(position).toLong().and(0xFFFFFFFFL).toFloat()
                     else -> error("Accessor componentType tidak didukung: ${accessor.componentType}")
                 }
-                result[outputIndex++] = if (accessor.normalized && accessor.componentType == 5123) value / 65535f else value
+                result[outputIndex++] = if (accessor.normalized) {
+                    when (accessor.componentType) {
+                        5120 -> (value / 127f).coerceAtLeast(-1f)
+                        5121 -> value / 255f
+                        5122 -> (value / 32767f).coerceAtLeast(-1f)
+                        5123 -> value / 65535f
+                        else -> value
+                    }
+                } else value
                 position += componentSize
             }
         }
@@ -387,9 +390,13 @@ object GltfImporter {
         )
     }
 
+    private const val MAX_IMPORTED_BONES = 24
+
+    private const val MAX_GLB_BYTES = 128 * 1024 * 1024
+
     private fun componentSize(type: Int): Int = when (type) {
-        5121 -> 1
-        5123 -> 2
+        5120, 5121 -> 1
+        5122, 5123 -> 2
         5125, 5126 -> 4
         else -> error("Component type tidak didukung: $type")
     }

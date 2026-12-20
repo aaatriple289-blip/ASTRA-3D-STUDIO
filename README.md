@@ -9,12 +9,13 @@ ASTRA is an Android-first 3D creation studio under active development. Internal 
 - Editable custom mesh data with Inflate, Deflate, Smooth and Subdivide operations.
 - Metallic and roughness material controls with lightweight viewport specular lighting.
 - Native editable .astra projects storing scene, rig, clips, keyframes and custom mesh data.
-- Procedural stylized humanoid base with a 17-joint rig.
+- Procedural stylized humanoid base with a 17-joint rig and separate rest/pose rotations.
+- GPU vertex skinning with up to four influences; the generated base character blends two adjacent bones per vertex.
 - Idle, Walk and Run clips, timeline scrubbing, playback and manual bone keyframes.
-- GLB import/export for triangle meshes, base PBR material values, ASTRA rigid bone attachments and bone rotation clips.
+- GLB import/export for triangle meshes, base PBR values, ASTRA-style weighted joints and bone rotation clips.
 
 ## Important limitations
-The character is a stylized procedural blockout, not a photorealistic model. The first rig binds separate body-part meshes rigidly to individual bones; smooth multi-joint skin weights, weight painting and IK are not yet implemented. GLB import currently handles static geometry and ASTRA-compatible rigid bone attachments, not every skinning layout used by other 3D tools. Sculpt tools are basic mesh operations, not a full Blender sculpt brush system. UV editing, texture painting, full PBR maps, import/round-trip support, simulation and production rendering are still pending.
+The character is a stylized procedural blockout, not a photorealistic model. Its generated base character uses GPU smooth vertex skinning with two adjacent bone influences per vertex, but ASTRA does not yet include weight painting, IK, constraints or automated rigging for arbitrary imported meshes. GLB import is intended for ASTRA-style skin coordinates and simple GLB assets; arbitrary inverse-bind transforms and all external skinning layouts are not yet supported. Sculpt tools are basic mesh operations, not a full Blender sculpt brush system. UV editing, texture painting, full PBR maps, import/round-trip support, simulation and production rendering are still pending.
 
 ASTRA is not yet equivalent to Blender. See docs/BLENDER_PARITY_ROADMAP.md for the feature-by-feature gap list and release acceptance gates.
 

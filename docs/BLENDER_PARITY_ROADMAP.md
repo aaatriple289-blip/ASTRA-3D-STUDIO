@@ -17,10 +17,10 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 |---|---|---|
 | Scene objects and transforms | Scene list, primitive creation, transforms and selection | Implemented baseline |
 | Procedural character creation | Stylized human base built from smooth mesh body parts | Prototype |
-| Skeleton / armature | 17-joint hierarchy; selected bone posing | Prototype |
+| Skeleton / armature | 17-joint hierarchy with separate rest pose and editable pose rotations | Prototype |
 | Basic animation | Idle, Walk, Run, timeline playback/scrub and manual bone keyframes | Prototype |
-| Rigid bone attachment | Body-segment mesh parts follow their assigned bone | Implemented prototype |
-| Smooth skin weights | Multi-joint vertex weights and deforming continuous surface | Not implemented |
+| Rigid bone attachment | Legacy single-joint mesh attachment | Supported for older project data |
+| Smooth skin weights | GPU vertex skinning with up to four influences; current procedural character blends two adjacent bones per vertex | Prototype; weight-paint editing and broader device validation pending |
 | Sculpt mode | Inflate, deflate, smooth and triangle subdivision on saved editable mesh data | Basic tools implemented |
 | Sculpt brush workflow | Screen-space brush, symmetry, remesh and multiresolution | Not implemented |
 | Edit mode | Vertex, edge and face selection with topology tools | Not implemented |
@@ -35,14 +35,14 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Animation tools | Basic clips and keyframes | Prototype; graph editor, NLA and root motion pending |
 | Physics / simulation | Rigid body, cloth, particles and fluids | Not implemented |
 | Compositing | Node-based compositing graph | Not implemented |
-| Interchange | GLB import/export for static meshes and ASTRA's rigid bone attachments/rotation clips | Prototype; multi-weight skin import and independent round-trip validation pending |
+| Interchange | GLB import/export for static meshes and ASTRA-style weighted skin joints plus bone rotation clips | Prototype; arbitrary external inverse-bind transforms, matrix-only nodes and full interoperability tests pending |
 | Asset library | Curated licensed models, materials, HDRIs, brushes and animation packs | Not implemented |
 | Mobile performance | Geometry cache and primitive budgets | Initial optimization; device profiling pending |
 
 ## Acceptance gates before public release
 
 1. Modeling: edit real topology with vertex/edge/face tools, brush sculpting, undo/redo and crash-safe project recovery.
-2. Character: continuous meshes, smooth skin weights, weight editing, IK and validated deformation poses.
+2. Character: continuous character surfaces, weight painting, IK, constraints and validated deformation poses across Android devices.
 3. Animation: graph editing, keyframe interpolation, retargeting, root motion and reliable GLB round trips.
 4. Materials: production PBR maps and texture authoring, tested on mobile renderer.
 5. Interchange: export/import a character with skinning and animation, then validate in an independent glTF viewer.

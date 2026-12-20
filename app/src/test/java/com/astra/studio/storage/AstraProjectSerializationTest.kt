@@ -17,9 +17,14 @@ class AstraProjectSerializationTest {
             metallic = 0.7f,
             roughness = 0.24f
         )
+        val posedRig = character.rig.copy(
+            bones = character.rig.bones.map {
+                if (it.name == "upperArm.L") it.copy(poseRotation = listOf(17f, 3f, -2f)) else it
+            }
+        )
         val project = AstraProject(
             objects = listOf(source),
-            rig = character.rig,
+            rig = posedRig,
             animations = character.animations
         )
 
@@ -28,6 +33,9 @@ class AstraProjectSerializationTest {
         assertEquals(project.rig, decoded.rig)
         assertEquals(project.animations, decoded.animations)
         assertEquals(source.customVertices, decoded.objects.single().customVertices)
+        assertEquals(source.skinBoneNames, decoded.objects.single().skinBoneNames)
+        assertEquals(source.skinJointIndices, decoded.objects.single().skinJointIndices)
+        assertEquals(source.skinWeights, decoded.objects.single().skinWeights)
         assertEquals(source.meshRevision, decoded.objects.single().meshRevision)
         assertEquals(source.metallic, decoded.objects.single().metallic, 0f)
         assertEquals(source.roughness, decoded.objects.single().roughness, 0f)
