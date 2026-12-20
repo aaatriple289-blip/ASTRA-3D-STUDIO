@@ -56,6 +56,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
         pickMode = when (editorMode.uppercase()) {
             "EDIT" -> selectionMode
             "SCULPT" -> "SCULPT"
+            "WEIGHT_PAINT" -> "WEIGHT_PAINT"
             else -> "OBJECT"
         }
     }
@@ -65,7 +66,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
     }
 
     private fun queuePick(x: Float, y: Float) {
-        val mode = if (pickMode == "SCULPT") "OBJECT" else pickMode
+        val mode = if (pickMode == "SCULPT" || pickMode == "WEIGHT_PAINT") "OBJECT" else pickMode
         queueEvent {
             val hit = sceneRenderer.pickComponent(x, y, width, height, mode)
             if (hit != null) post { pickListener?.invoke(hit) }
@@ -98,7 +99,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
                     movedSinceDown = true
                 }
                 if (!scaleDetector.isInProgress && event.pointerCount == 1 && movedSinceDown) {
-                    if (pickMode == "SCULPT") {
+                    if (pickMode == "SCULPT" || pickMode == "WEIGHT_PAINT") {
                         val dx = event.x - lastSculptX
                         val dy = event.y - lastSculptY
                         if (dx * dx + dy * dy >= 9f) {
@@ -117,7 +118,7 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
             }
             MotionEvent.ACTION_UP -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
-                if (!scaleDetector.isInProgress && (!movedSinceDown || pickMode == "SCULPT")) {
+                if (!scaleDetector.isInProgress && (!movedSinceDown || pickMode == "SCULPT" || pickMode == "WEIGHT_PAINT")) {
                     queuePick(event.x, event.y)
                 }
                 return true

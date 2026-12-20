@@ -21,7 +21,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Skeleton / armature | 17-joint hierarchy with separate rest pose and editable pose rotations | Prototype |
 | Basic animation | Idle, Walk, Run, timeline playback/scrub and manual bone keyframes | Prototype |
 | Rigid bone attachment | Legacy single-joint mesh attachment | Supported for older project data |
-| Smooth skin weights | GPU vertex skinning with up to four influences; current procedural character blends two adjacent bones per vertex | Prototype; weight-paint editing and broader device validation pending |
+| Smooth skin weights | GPU vertex skinning with up to four influences; current procedural character blends two adjacent bones per vertex | Prototype; first local Add/Subtract/Replace brush on pre-skinned meshes implemented; heatmap, smoothing, auto-weights and device validation pending |
 | Sculpt mode | Local Inflate, Deflate, Smooth and Pinch brush dabs from viewport touch, plus mesh-wide operations and triangle subdivision | Basic brush prototype; symmetry, remesh and multiresolution pending |
 | Sculpt on rigged characters | Brush hit is mapped from the posed surface back to bind-pose coordinates; sculpt edits preserve existing joint indices and weights | Prototype; deformation/brush alignment needs device validation |
 | Edit mode | Vertex/edge/face counts, viewport ray picking, component transforms, triangular face extrude and inset | Prototype; loop/ring selection, edge bevel/loop cut, dissolve and arbitrary topology tools pending |
@@ -33,7 +33,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | PBR texture maps | Base color, metallic, roughness, normal, AO and emission textures | Not implemented |
 | Lighting / rendering | Real-time two-directional-light viewport shading with per-object normal matrix handling | Prototype; shadow maps, HDR environments and post-processing pending |
 | Production renderer | HDR environments, shadow maps, post-processing and offline rendering | Not implemented |
-| Rigging tools | IK/FK, constraints, weight painting, retargeting and bone envelopes | Not implemented |
+| Rigging tools | IK/FK, constraints, weight-paint visualization, retargeting and bone envelopes | Not implemented; initial local weight editing is tracked in the skin-weights row |
 | Animation tools | Basic clips and keyframes, rotation interpolation, root translation tracks, and timeline playback | Prototype; graph editor, NLA, constraints and retargeting pending |
 | Physics / simulation | Rigid body, cloth, particles and fluids | Not implemented |
 | Compositing | Node-based compositing graph | Not implemented |
@@ -44,7 +44,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 ## Acceptance gates before public release
 
 1. Modeling: edit real topology with vertex/edge/face tools, brush sculpting, undo/redo and crash-safe project recovery.
-2. Character: continuous character surfaces, weight painting, IK, constraints and validated deformation poses across Android devices.
+2. Character: continuous character surfaces, production-ready weight painting with heatmap/smoothing, IK, constraints and validated deformation poses across Android devices.
 3. Animation: graph editing, keyframe interpolation, retargeting, root motion and reliable GLB round trips.
 4. Materials: production PBR maps and texture authoring, tested on mobile renderer.
 5. Interchange: export/import a character with skinning and animation, then validate in an independent glTF viewer.

@@ -62,6 +62,7 @@ import com.astra.studio.model.AstraKeyframe
 import com.astra.studio.model.AstraMeshEditing
 import com.astra.studio.model.AstraMeshFactory
 import com.astra.studio.model.AstraMeshTopology
+import com.astra.studio.model.AstraWeightPainting
 import com.astra.studio.model.AstraTopologySummary
 import com.astra.studio.model.AstraUVMapping
 import com.astra.studio.model.AstraObject
@@ -113,6 +114,7 @@ private fun EditorScreen() {
     var selectionMode by remember { mutableStateOf("VERTEX") }
     var componentIndex by remember { mutableIntStateOf(0) }
     var brushMode by remember { mutableStateOf("INFLATE") }
+    var weightPaintMode by remember { mutableStateOf("ADD") }
     var brushRadius by remember { mutableFloatStateOf(0.55f) }
     var brushStrength by remember { mutableFloatStateOf(0.18f) }
     val projectHistory = remember { AstraProjectHistory() }
@@ -261,7 +263,10 @@ private fun EditorScreen() {
         glView.updateAnimationFrame(currentFrame)
     }
 
-    LaunchedEffect(editorMode, selectionMode, brushMode, brushRadius, brushStrength) {
+    LaunchedEffect(
+        editorMode, selectionMode, brushMode, brushRadius, brushStrength,
+        weightPaintMode, selectedBone
+    ) {
         glView.configurePicking(editorMode, selectionMode)
         glView.setPickListener { hit ->
             if (editorMode == "SCULPT") {
@@ -288,6 +293,45 @@ private fun EditorScreen() {
                         )
                     }.onFailure { error ->
                         scope.launch { snackbar.showSnackbar("Sculpt: " + error.message) }
+                    }
+                }
+            } else if (editorMode == "WEIGHT_PAINT") {
+                val targetIndex = objects.indexOfFirst { it.id == hit.objectId }
+                if (targetIndex >= 0) {
+                    selectedId = hit.objectId
+                    val old = objects[targetIndex]
+                    if (rig.bones.none { it.name == selectedBone }) {
+                        scope.launch { snackbar.showSnackbar("Tulang aktif tidak ada dalam armature.") }
+                    } else if (old.skinBoneNames.isEmpty() || old.skinWeights.isEmpty()) {
+                        scope.launch { snackbar.showSnackbar("Mesh ini belum memiliki skinning. Pilih karakter yang sudah di-rig.") }
+                    } else {
+                        val source = if (old.customVertices.isEmpty()) {
+                            AstraMeshFactory.create(old.kind).vertices.toList()
+                        } else {
+                            old.customVertices
+                        }
+                        runCatching {
+                            AstraWeightPainting.paint(
+                                vertices = source,
+                                boneNames = old.skinBoneNames,
+                                jointIndices = old.skinJointIndices,
+                                weights = old.skinWeights,
+                                boneName = selectedBone,
+                                center = hit.localHitPoint,
+                                radius = brushRadius,
+                                strength = brushStrength,
+                                mode = weightPaintMode
+                            )
+                        }.onSuccess { result ->
+                            objects[targetIndex] = old.copy(
+                                skinBoneNames = result.boneNames,
+                                skinJointIndices = result.jointIndices,
+                                skinWeights = result.skinWeights,
+                                meshRevision = old.meshRevision + 1
+                            )
+                        }.onFailure { error ->
+                            scope.launch { snackbar.showSnackbar("Weight Paint: " + error.message) }
+                        }
                     }
                 }
             } else {
@@ -594,14 +638,24 @@ private fun EditorScreen() {
             }
 
             SectionTitle("OBJECT / EDIT MODE")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("OBJECT", "EDIT", "SCULPT").forEach { mode ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                listOf("OBJECT", "EDIT", "SCULPT", "WEIGHT_PAINT").forEach { mode ->
                     Button(
                         onClick = { editorMode = mode },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (editorMode == mode) Color(0xFF315B8C) else Color(0xFF202A38)
                         )
-                    ) { Text(when (mode) { "OBJECT" -> "Object"; "EDIT" -> "Edit"; else -> "Sculpt" }) }
+                    ) {
+                        Text(when (mode) {
+                            "OBJECT" -> "Object"
+                            "EDIT" -> "Edit"
+                            "SCULPT" -> "Sculpt"
+                            else -> "Weight Paint"
+                        })
+                    }
                 }
             }
             if (editorMode == "EDIT") {
@@ -665,6 +719,43 @@ private fun EditorScreen() {
                     value = brushStrength,
                     onValueChange = { brushStrength = it },
                     valueRange = 0.02f..0.65f
+                )
+            }
+            if (editorMode == "WEIGHT_PAINT") {
+                SectionTitle("WEIGHT PAINT BRUSH")
+                Text(
+                    "Tulang aktif: $selectedBone. Brush bekerja pada mesh yang sudah memiliki skin weights. Overlay heatmap belum tersedia.",
+                    color = Color(0xFF8FA4C1), fontSize = 11.sp
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    listOf("ADD", "SUBTRACT", "REPLACE").forEach { mode ->
+                        OutlinedButton(
+                            onClick = { weightPaintMode = mode },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (weightPaintMode == mode) Color(0xFF315B8C) else Color(0xFF151D29),
+                                contentColor = Color.White
+                            )
+                        ) { Text(mode) }
+                    }
+                }
+                Text("Radius: ${"%.2f".format(brushRadius)}", color = Color(0xFFB8C8DD), fontSize = 11.sp)
+                Slider(
+                    value = brushRadius,
+                    onValueChange = { brushRadius = it },
+                    valueRange = 0.12f..1.8f
+                )
+                Text("Strength: ${"%.2f".format(brushStrength)}", color = Color(0xFFB8C8DD), fontSize = 11.sp)
+                Slider(
+                    value = brushStrength,
+                    onValueChange = { brushStrength = it },
+                    valueRange = 0.02f..1f
+                )
+                Text(
+                    "Bobot dinormalisasi setiap sapuan; maksimum 4 pengaruh per vertex. Auto-rig untuk mesh umum belum tersedia.",
+                    color = Color(0xFF8FA4C1), fontSize = 10.sp
                 )
             }
 
