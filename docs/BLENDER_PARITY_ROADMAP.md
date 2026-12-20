@@ -29,9 +29,9 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Subdivision / modifiers | Non-destructive modifier stack and modifier evaluation | Not implemented |
 | UV editor | UV unwrap, island selection, packing and pinning | Not implemented |
 | Texture painting | Editable texture layers and brush painting | Not implemented |
-| PBR materials | Metallic and roughness controls with a lightweight viewport specular approximation | Basic controls implemented |
+| PBR materials | Metallic and roughness controls with GGX/Cook-Torrance direct-light shading, Fresnel and energy-conserving diffuse/specular split | Prototype; image-based lighting and texture maps pending |
 | PBR texture maps | Base color, metallic, roughness, normal, AO and emission textures | Not implemented |
-| Lighting / rendering | Real-time basic lighting only | Not implemented |
+| Lighting / rendering | Real-time two-directional-light viewport shading with per-object normal matrix handling | Prototype; shadow maps, HDR environments and post-processing pending |
 | Production renderer | HDR environments, shadow maps, post-processing and offline rendering | Not implemented |
 | Rigging tools | IK/FK, constraints, weight painting, retargeting and bone envelopes | Not implemented |
 | Animation tools | Basic clips and keyframes, rotation interpolation, root translation tracks, and timeline playback | Prototype; graph editor, NLA, constraints and retargeting pending |
