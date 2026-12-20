@@ -33,6 +33,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
     private var aWeights = 0
     private var uMvp = 0
     private var uModelView = 0
+    private var uNormalMatrix = 0
     private var uView = 0
     private var uProjection = 0
     private var uColor = 0
@@ -47,6 +48,8 @@ class AstraRenderer : GLSurfaceView.Renderer {
     private val objectLocal = FloatArray(16)
     private val model = FloatArray(16)
     private val modelView = FloatArray(16)
+    private val normalMatrix = FloatArray(16)
+    private val inverseNormalMatrix = FloatArray(16)
     private val mvp = FloatArray(16)
     private val skinMatrices = FloatArray(MAX_BONES * 16)
 
@@ -371,6 +374,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
         aWeights = GLES20.glGetAttribLocation(program, "aWeights")
         uMvp = GLES20.glGetUniformLocation(program, "uMvp")
         uModelView = GLES20.glGetUniformLocation(program, "uModelView")
+        uNormalMatrix = GLES20.glGetUniformLocation(program, "uNormalMatrix")
         uView = GLES20.glGetUniformLocation(program, "uView")
         uProjection = GLES20.glGetUniformLocation(program, "uProjection")
         uColor = GLES20.glGetUniformLocation(program, "uColor")
@@ -418,8 +422,14 @@ class AstraRenderer : GLSurfaceView.Renderer {
 
             Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
             Matrix.multiplyMM(modelView, 0, view, 0, model, 0)
+            if (Matrix.invertM(inverseNormalMatrix, 0, modelView, 0)) {
+                Matrix.transposeM(normalMatrix, 0, inverseNormalMatrix, 0)
+            } else {
+                Matrix.setIdentityM(normalMatrix, 0)
+            }
             GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
             GLES20.glUniformMatrix4fv(uModelView, 1, false, modelView, 0)
+            GLES20.glUniformMatrix4fv(uNormalMatrix, 1, false, normalMatrix, 0)
             GLES20.glUniform1f(uUseSkinning, if (hasWeightedSkin) 1f else 0f)
 
             val color = obj.color
@@ -666,6 +676,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
         private const val VERTEX_SHADER = """
             uniform mat4 uMvp;
             uniform mat4 uModelView;
+            uniform mat4 uNormalMatrix;
             uniform mat4 uView;
             uniform mat4 uProjection;
             uniform mat4 uBoneMatrices[24];
@@ -692,7 +703,7 @@ class AstraRenderer : GLSurfaceView.Renderer {
                     vec4 viewPosition = uModelView * vec4(aPosition, 1.0);
                     gl_Position = uMvp * vec4(aPosition, 1.0);
                     vViewPosition = viewPosition.xyz;
-                    vNormal = mat3(uModelView) * aNormal;
+                    vNormal = mat3(uNormalMatrix) * aNormal;
                 }
             }
         """
@@ -703,22 +714,76 @@ class AstraRenderer : GLSurfaceView.Renderer {
             uniform float uRoughness;
             varying vec3 vNormal;
             varying vec3 vViewPosition;
+
+            const float PI = 3.14159265359;
+
+            float distributionGGX(vec3 n, vec3 h, float roughness) {
+                float a = roughness * roughness;
+                float a2 = a * a;
+                float nDotH = max(dot(n, h), 0.0);
+                float nDotH2 = nDotH * nDotH;
+                float denominator = nDotH2 * (a2 - 1.0) + 1.0;
+                return a2 / max(PI * denominator * denominator, 0.0001);
+            }
+
+            float geometrySchlickGGX(float nDotV, float roughness) {
+                float r = roughness + 1.0;
+                float k = (r * r) / 8.0;
+                return nDotV / max(nDotV * (1.0 - k) + k, 0.0001);
+            }
+
+            float geometrySmith(vec3 n, vec3 v, vec3 l, float roughness) {
+                float nDotV = max(dot(n, v), 0.0);
+                float nDotL = max(dot(n, l), 0.0);
+                return geometrySchlickGGX(nDotV, roughness) *
+                       geometrySchlickGGX(nDotL, roughness);
+            }
+
+            vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+                return f0 + (1.0 - f0) * pow(1.0 - clamp(cosTheta, 0.0, 1.0), 5.0);
+            }
+
+            vec3 evaluateLight(
+                vec3 n, vec3 v, vec3 l, vec3 radiance,
+                vec3 albedo, vec3 f0, float metallic, float roughness
+            ) {
+                vec3 h = normalize(v + l);
+                float nDotL = max(dot(n, l), 0.0);
+                float nDotV = max(dot(n, v), 0.001);
+                float ndf = distributionGGX(n, h, roughness);
+                float geometry = geometrySmith(n, v, l, roughness);
+                vec3 fresnel = fresnelSchlick(max(dot(h, v), 0.0), f0);
+                vec3 specular = (ndf * geometry * fresnel) /
+                    max(4.0 * nDotV * max(nDotL, 0.001), 0.001);
+                vec3 kS = fresnel;
+                vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+                return (kD * albedo / PI + specular) * radiance * nDotL;
+            }
+
             void main() {
                 vec3 n = normalize(vNormal);
-                vec3 lightDir = normalize(vec3(-0.4, 0.8, 0.6));
-                vec3 viewDir = normalize(-vViewPosition);
-                vec3 halfDir = normalize(lightDir + viewDir);
-                float ndotl = max(dot(n, lightDir), 0.0);
-                float roughness = clamp(uRoughness, 0.04, 1.0);
+                vec3 v = normalize(-vViewPosition);
+                vec3 albedo = max(uColor.rgb, vec3(0.0));
                 float metallic = clamp(uMetallic, 0.0, 1.0);
-                float specPower = mix(128.0, 2.0, roughness * roughness);
-                float specular = pow(max(dot(n, halfDir), 0.0), specPower);
-                vec3 baseColor = uColor.rgb;
-                vec3 diffuseColor = baseColor * (1.0 - metallic);
-                vec3 f0 = mix(vec3(0.04), baseColor, metallic);
-                vec3 lit = baseColor * 0.055 + diffuseColor * ndotl * 0.86;
-                lit += f0 * specular * (1.0 - roughness * 0.55);
-                gl_FragColor = vec4(lit, uColor.a);
+                float roughness = clamp(uRoughness, 0.06, 1.0);
+                vec3 f0 = mix(vec3(0.04), albedo, metallic);
+
+                vec3 keyLight = normalize(vec3(-0.45, 0.82, 0.58));
+                vec3 fillLight = normalize(vec3(0.55, 0.28, -0.62));
+                vec3 direct = evaluateLight(
+                    n, v, keyLight, vec3(2.8, 2.65, 2.45),
+                    albedo, f0, metallic, roughness
+                );
+                direct += evaluateLight(
+                    n, v, fillLight, vec3(0.42, 0.55, 0.78),
+                    albedo, f0, metallic, roughness
+                );
+
+                vec3 ambient = albedo * vec3(0.035, 0.042, 0.055);
+                vec3 color = ambient + direct;
+                color = color / (color + vec3(1.0));
+                color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+                gl_FragColor = vec4(color, uColor.a);
             }
         """
     }
