@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +63,7 @@ import com.astra.studio.model.AstraMeshEditing
 import com.astra.studio.model.AstraMeshFactory
 import com.astra.studio.model.AstraMeshTopology
 import com.astra.studio.model.AstraTopologySummary
+import com.astra.studio.model.AstraUVMapping
 import com.astra.studio.model.AstraObject
 import com.astra.studio.model.AstraProject
 import com.astra.studio.model.AstraRig
@@ -143,6 +146,8 @@ private fun EditorScreen() {
         "FACE" -> topologySummary.faces
         else -> topologySummary.vertices
     }
+    val selectedUvs = selected?.uvCoordinates ?: emptyList()
+    val uvIsReady = selected != null && selectedUvs.size == selectedMesh.size / 3 && selectedUvs.isNotEmpty()
     val activeComponentIndex = if (componentCount > 0) componentIndex.coerceIn(0, componentCount - 1) else 0
 
     fun makeProject() = AstraProject(objects = objects.toList(), rig = rig, animations = animations)
@@ -322,6 +327,7 @@ private fun EditorScreen() {
             .onSuccess { mesh ->
                 objects[selectedIndex] = old.copy(
                     customVertices = mesh,
+                    uvCoordinates = if (old.uvCoordinates.size == mesh.size / 3) old.uvCoordinates else emptyList(),
                     meshRevision = old.meshRevision + 1
                 )
             }
@@ -698,6 +704,131 @@ private fun EditorScreen() {
                         objects[selectedIndex] = old.copy(customVertices = emptyList(), meshRevision = old.meshRevision + 1)
                     }
                 }, enabled = selected?.customVertices?.isNotEmpty() == true && selected?.skinBoneNames?.isEmpty() == true) { Text("Reset Mesh") }
+            }
+
+            SectionTitle("UV EDITOR")
+            Text(
+                "Proyeksi planar, cylindrical dan spherical; preview wireframe serta transform UV dasar. Seam/island unwrap dan packing belum tersedia.",
+                color = Color(0xFF8FA4C1), fontSize = 11.sp
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                listOf("PLANAR", "CYLINDRICAL", "SPHERICAL").forEach { projection ->
+                    OutlinedButton(
+                        enabled = selectedIndex >= 0,
+                        onClick = {
+                            if (selectedIndex >= 0) {
+                                val old = objects[selectedIndex]
+                                runCatching { AstraUVMapping.generate(selectedMesh, projection) }
+                                    .onSuccess { uvs ->
+                                        objects[selectedIndex] = old.copy(uvCoordinates = uvs)
+                                    }
+                                    .onFailure { error ->
+                                        scope.launch { snackbar.showSnackbar("UV projection: " + error.message) }
+                                    }
+                            }
+                        }
+                    ) { Text(projection) }
+                }
+            }
+            if (uvIsReady) {
+                Canvas(
+                    modifier = Modifier.fillMaxWidth().height(220.dp)
+                        .background(Color(0xFF101A28), RoundedCornerShape(14.dp))
+                ) {
+                    val tileSize = size.minDimension
+                    val left = (size.width - tileSize) * 0.5f
+                    val top = (size.height - tileSize) * 0.5f
+                    val tileOrigin = Offset(left, top)
+                    val gridColor = Color(0xFF34455B)
+                    for (line in 0..10) {
+                        val x = left + tileSize * line / 10f
+                        val y = top + tileSize * line / 10f
+                        drawLine(gridColor, Offset(x, top), Offset(x, top + tileSize), strokeWidth = 1f)
+                        drawLine(gridColor, Offset(left, y), Offset(left + tileSize, y), strokeWidth = 1f)
+                    }
+                    drawRect(
+                        color = Color(0xFF74A9FF),
+                        topLeft = tileOrigin,
+                        size = androidx.compose.ui.geometry.Size(tileSize, tileSize),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f)
+                    )
+                    val vertexCount = selectedMesh.size / 6
+                    for (vertex in 0 until vertexCount step 3) {
+                        val points = (0..2).map { corner ->
+                            val uvIndex = (vertex + corner) * 2
+                            Offset(
+                                left + selectedUvs[uvIndex] * tileSize,
+                                top + (1f - selectedUvs[uvIndex + 1]) * tileSize
+                            )
+                        }
+                        for (edge in 0..2) {
+                            drawLine(
+                                color = Color(0xFFB7D0F0),
+                                start = points[edge],
+                                end = points[(edge + 1) % 3],
+                                strokeWidth = 1.3f
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "${selectedUvs.size / 2} UV corners • ${selectedMesh.size / 6} mesh vertices",
+                    color = Color(0xFF8FA4C1), fontSize = 11.sp
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    OutlinedButton(onClick = {
+                        if (selectedIndex >= 0) {
+                            val old = objects[selectedIndex]
+                            objects[selectedIndex] = old.copy(uvCoordinates = AstraUVMapping.translate(old.uvCoordinates, -0.05f, 0f))
+                        }
+                    }) { Text("U-") }
+                    OutlinedButton(onClick = {
+                        if (selectedIndex >= 0) {
+                            val old = objects[selectedIndex]
+                            objects[selectedIndex] = old.copy(uvCoordinates = AstraUVMapping.translate(old.uvCoordinates, 0.05f, 0f))
+                        }
+                    }) { Text("U+") }
+                    OutlinedButton(onClick = {
+                        if (selectedIndex >= 0) {
+                            val old = objects[selectedIndex]
+                            objects[selectedIndex] = old.copy(uvCoordinates = AstraUVMapping.translate(old.uvCoordinates, 0f, -0.05f))
+                        }
+                    }) { Text("V-") }
+                    OutlinedButton(onClick = {
+                        if (selectedIndex >= 0) {
+                            val old = objects[selectedIndex]
+                            objects[selectedIndex] = old.copy(uvCoordinates = AstraUVMapping.translate(old.uvCoordinates, 0f, 0.05f))
+                        }
+                    }) { Text("V+") }
+                    OutlinedButton(onClick = {
+                        if (selectedIndex >= 0) {
+                            val old = objects[selectedIndex]
+                            objects[selectedIndex] = old.copy(uvCoordinates = AstraUVMapping.scale(old.uvCoordinates, 1.1f, 1.1f))
+                        }
+                    }) { Text("Scale +") }
+                    OutlinedButton(onClick = {
+                        if (selectedIndex >= 0) {
+                            val old = objects[selectedIndex]
+                            objects[selectedIndex] = old.copy(uvCoordinates = AstraUVMapping.rotate(old.uvCoordinates, 15f))
+                        }
+                    }) { Text("Rotate 15°") }
+                }
+                OutlinedButton(onClick = {
+                    if (selectedIndex >= 0) {
+                        objects[selectedIndex] = objects[selectedIndex].copy(uvCoordinates = emptyList())
+                    }
+                }) { Text("Clear UVs") }
+            } else {
+                Text(
+                    if (selected == null) "Pilih mesh untuk membuat UV." else "Belum ada UV map pada objek ini. Pilih salah satu proyeksi di atas.",
+                    color = Color(0xFF8FA4C1), fontSize = 11.sp
+                )
             }
 
             SectionTitle("PBR MATERIAL")
