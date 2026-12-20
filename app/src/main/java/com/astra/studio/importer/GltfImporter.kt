@@ -413,6 +413,8 @@ object GltfImporter {
     private const val MAX_IMPORTED_BONES = 24
 
     private const val MAX_GLB_BYTES = 128 * 1024 * 1024
+    private const val MAX_ACCESSOR_ELEMENTS = 1_000_000
+    private const val MAX_IMPORTED_TRIANGLE_VERTICES = 180_000
 
     private fun componentSize(type: Int): Int = when (type) {
         5120, 5121 -> 1

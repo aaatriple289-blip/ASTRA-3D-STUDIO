@@ -59,6 +59,8 @@ import com.astra.studio.model.AstraColors
 import com.astra.studio.model.AstraKeyframe
 import com.astra.studio.model.AstraMeshEditing
 import com.astra.studio.model.AstraMeshFactory
+import com.astra.studio.model.AstraMeshTopology
+import com.astra.studio.model.AstraTopologySummary
 import com.astra.studio.model.AstraObject
 import com.astra.studio.model.AstraProject
 import com.astra.studio.model.AstraRig
@@ -102,6 +104,9 @@ private fun EditorScreen() {
     var selectedId by remember { mutableStateOf(objects.first().id) }
     var selectedBone by remember { mutableStateOf("root") }
     var transformMode by remember { mutableStateOf("MOVE") }
+    var editorMode by remember { mutableStateOf("OBJECT") }
+    var selectionMode by remember { mutableStateOf("VERTEX") }
+    var componentIndex by remember { mutableIntStateOf(0) }
     var activeAnimationIndex by remember { mutableIntStateOf(0) }
     var currentFrame by remember { mutableFloatStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
@@ -115,6 +120,21 @@ private fun EditorScreen() {
     val activeAnimation = animations.getOrNull(activeAnimationIndex)
     val maxFrame = (activeAnimation?.durationFrames ?: 24).coerceAtLeast(1).toFloat()
     val activeBone = rig.bones.firstOrNull { it.name == selectedBone }
+    val selectedMesh = remember(selected?.id, selected?.meshRevision, selected?.kind) {
+        selected?.let {
+            if (it.customVertices.isEmpty()) AstraMeshFactory.create(it.kind).vertices.toList()
+            else it.customVertices
+        } ?: emptyList()
+    }
+    val topologySummary = remember(selected?.id, selected?.meshRevision, selected?.kind) {
+        if (selected == null) AstraTopologySummary(0, 0, 0) else AstraMeshTopology.summary(selectedMesh)
+    }
+    val componentCount = when (selectionMode) {
+        "EDGE" -> topologySummary.edges
+        "FACE" -> topologySummary.faces
+        else -> topologySummary.vertices
+    }
+    val activeComponentIndex = if (componentCount > 0) componentIndex.coerceIn(0, componentCount - 1) else 0
 
     fun makeProject() = AstraProject(objects = objects.toList(), rig = rig, animations = animations)
 
@@ -242,6 +262,60 @@ private fun EditorScreen() {
         )
         animations = animations.toMutableList().also { it[activeAnimationIndex] = updated }
         scope.launch { snackbar.showSnackbar("Keyframe dibuat: ${bone.name}, frame ${key.frame}") }
+    }
+
+    fun transformObjectAxis(axis: Int, direction: Float) {
+        if (selectedIndex < 0) return
+        val old = objects[selectedIndex]
+        val values = when (transformMode) {
+            "MOVE" -> old.position.toMutableList()
+            "ROTATE" -> old.rotation.toMutableList()
+            else -> old.scale.toMutableList()
+        }
+        val step = when (transformMode) {
+            "SCALE" -> 0.1f
+            "ROTATE" -> 15f
+            else -> 0.25f
+        }
+        values[axis] = if (transformMode == "SCALE") {
+            (values[axis] + step * direction).coerceAtLeast(0.05f)
+        } else values[axis] + step * direction
+        objects[selectedIndex] = when (transformMode) {
+            "MOVE" -> old.copy(position = values)
+            "ROTATE" -> old.copy(rotation = values)
+            else -> old.copy(scale = values)
+        }
+    }
+
+    fun transformEditComponent(axis: Int, direction: Float) {
+        if (selectedIndex < 0 || componentCount <= 0) return
+        val old = objects[selectedIndex]
+        val amount = when (transformMode) {
+            "SCALE" -> if (direction > 0f) 1.1f else 0.9f
+            "ROTATE" -> 15f * direction
+            else -> 0.25f * direction
+        }
+        runCatching {
+            AstraMeshTopology.transformComponent(
+                vertices = selectedMesh,
+                selectionMode = selectionMode,
+                componentIndex = activeComponentIndex,
+                transformMode = transformMode,
+                axis = axis,
+                amount = amount
+            )
+        }.onSuccess { edited ->
+            objects[selectedIndex] = old.copy(
+                customVertices = edited,
+                meshRevision = old.meshRevision + 1
+            )
+        }.onFailure { error ->
+            scope.launch { snackbar.showSnackbar("Edit Mode: " + error.message) }
+        }
+    }
+
+    LaunchedEffect(selectedId, selectionMode) {
+        componentIndex = 0
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = Color(0xFF0B1018)) { padding ->
@@ -404,7 +478,50 @@ private fun EditorScreen() {
                 }
             }
 
-            SectionTitle("OBJECT TRANSFORM")
+            SectionTitle("OBJECT / EDIT MODE")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("OBJECT", "EDIT").forEach { mode ->
+                    Button(
+                        onClick = { editorMode = mode },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (editorMode == mode) Color(0xFF315B8C) else Color(0xFF202A38)
+                        )
+                    ) { Text(if (mode == "OBJECT") "Object Mode" else "Edit Mode") }
+                }
+            }
+            if (editorMode == "EDIT") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("VERTEX", "EDGE", "FACE").forEach { mode ->
+                        OutlinedButton(
+                            onClick = { selectionMode = mode; componentIndex = 0 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selectionMode == mode) Color(0xFF315B8C) else Color(0xFF151D29),
+                                contentColor = Color.White
+                            )
+                        ) { Text(mode) }
+                    }
+                }
+                Text(
+                    "Mesh: ${topologySummary.vertices} vertex • ${topologySummary.edges} edge • ${topologySummary.faces} face",
+                    color = Color(0xFFB8C8DD), fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    OutlinedButton(
+                        onClick = { if (componentCount > 0) componentIndex = (activeComponentIndex - 1 + componentCount) % componentCount },
+                        enabled = componentCount > 0
+                    ) { Text("Previous") }
+                    OutlinedButton(
+                        onClick = { if (componentCount > 0) componentIndex = (activeComponentIndex + 1) % componentCount },
+                        enabled = componentCount > 0
+                    ) { Text("Next") }
+                    Text(
+                        "Selected ${selectionMode.lowercase()} #${activeComponentIndex + 1} / $componentCount",
+                        color = Color(0xFFB8C8DD), modifier = Modifier.padding(top = 12.dp), fontSize = 11.sp
+                    )
+                }
+            }
+            SectionTitle("TRANSFORM")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
                     Button(
@@ -421,7 +538,7 @@ private fun EditorScreen() {
                             selectedId = objects.firstOrNull()?.id.orEmpty()
                         }
                     },
-                    enabled = selectedIndex >= 0
+                    enabled = selectedIndex >= 0 && editorMode == "OBJECT"
                 ) { Text("Delete") }
             }
             Text("Object: ${selected?.name ?: "None"}", color = Color(0xFFB8C8DD), fontSize = 12.sp)
@@ -429,39 +546,13 @@ private fun EditorScreen() {
                 modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 listOf("X", "Y", "Z").forEachIndexed { axis, label ->
                     OutlinedButton(onClick = {
-                        if (selectedIndex >= 0) {
-                            val old = objects[selectedIndex]
-                            val values = when (transformMode) {
-                                "MOVE" -> old.position.toMutableList()
-                                "ROTATE" -> old.rotation.toMutableList()
-                                else -> old.scale.toMutableList()
-                            }
-                            val step = if (transformMode == "SCALE") 0.1f else if (transformMode == "ROTATE") 15f else 0.25f
-                            values[axis] = if (transformMode == "SCALE") (values[axis] + step).coerceAtLeast(0.05f) else values[axis] + step
-                            objects[selectedIndex] = when (transformMode) {
-                                "MOVE" -> old.copy(position = values)
-                                "ROTATE" -> old.copy(rotation = values)
-                                else -> old.copy(scale = values)
-                            }
-                        }
-                    }) { Text("+$label") }
+                        if (editorMode == "EDIT") transformEditComponent(axis, 1f)
+                        else transformObjectAxis(axis, 1f)
+                    }, enabled = selectedIndex >= 0 && (editorMode == "OBJECT" || componentCount > 0)) { Text("+$label") }
                     OutlinedButton(onClick = {
-                        if (selectedIndex >= 0) {
-                            val old = objects[selectedIndex]
-                            val values = when (transformMode) {
-                                "MOVE" -> old.position.toMutableList()
-                                "ROTATE" -> old.rotation.toMutableList()
-                                else -> old.scale.toMutableList()
-                            }
-                            val step = if (transformMode == "SCALE") 0.1f else if (transformMode == "ROTATE") 15f else 0.25f
-                            values[axis] = if (transformMode == "SCALE") (values[axis] - step).coerceAtLeast(0.05f) else values[axis] - step
-                            objects[selectedIndex] = when (transformMode) {
-                                "MOVE" -> old.copy(position = values)
-                                "ROTATE" -> old.copy(rotation = values)
-                                else -> old.copy(scale = values)
-                            }
-                        }
-                    }) { Text("-$label") }
+                        if (editorMode == "EDIT") transformEditComponent(axis, -1f)
+                        else transformObjectAxis(axis, -1f)
+                    }, enabled = selectedIndex >= 0 && (editorMode == "OBJECT" || componentCount > 0)) { Text("-$label") }
                 }
             }
 

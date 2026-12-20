@@ -23,7 +23,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Smooth skin weights | GPU vertex skinning with up to four influences; current procedural character blends two adjacent bones per vertex | Prototype; weight-paint editing and broader device validation pending |
 | Sculpt mode | Inflate, deflate, smooth and triangle subdivision on saved editable mesh data | Basic tools implemented |
 | Sculpt brush workflow | Screen-space brush, symmetry, remesh and multiresolution | Not implemented |
-| Edit mode | Vertex, edge and face selection with topology tools | Not implemented |
+| Edit mode | Vertex/edge/face component counts, indexed component selection and component transforms on triangle meshes | Prototype; viewport click-picking, loop/ring selection and topology creation/deletion pending |
 | Subdivision / modifiers | Non-destructive modifier stack and modifier evaluation | Not implemented |
 | UV editor | UV unwrap, island selection, packing and pinning | Not implemented |
 | Texture painting | Editable texture layers and brush painting | Not implemented |
@@ -37,7 +37,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Compositing | Node-based compositing graph | Not implemented |
 | Interchange | GLB import/export for static meshes and ASTRA-style weighted skin joints plus bone rotation clips | Prototype; arbitrary external inverse-bind transforms, matrix-only nodes and full interoperability tests pending |
 | Asset library | Curated licensed models, materials, HDRIs, brushes and animation packs | Not implemented |
-| Mobile performance | Geometry cache and primitive budgets | Initial optimization; device profiling pending |
+| Mobile performance | Cached geometry, on-demand viewport rendering, GLB input limits and subdivision vertex budgets | Initial optimization; device profiling on entry-level phones pending |
 
 ## Acceptance gates before public release
 
