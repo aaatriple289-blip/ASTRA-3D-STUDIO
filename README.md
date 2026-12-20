@@ -10,15 +10,16 @@ ASTRA is an Android-first 3D creation studio under active development. Internal 
 - Prototype local Sculpt Mode brush with Inflate, Deflate, Smooth and Pinch, radius and strength controls, direct viewport touch/drag on unrigged meshes.
 - Prototype Edit Mode with vertex/edge/face component counts, direct viewport ray-picking and component transforms.
 - Metallic and roughness material controls with lightweight viewport specular lighting.
-- Native editable .astra projects storing scene, rig, clips, keyframes and custom mesh data.
+- Native editable .astra projects storing scene, rig, clips, keyframes, custom mesh data and UV coordinates.
 - Bounded Undo/Redo snapshots with a geometry-memory budget.
 - Procedural stylized humanoid base with a 17-joint rig and separate rest/pose rotations.
 - GPU vertex skinning with up to four influences; the generated base character blends two adjacent bones per vertex.
 - Idle, Walk and Run clips, timeline scrubbing, playback and manual bone keyframes.
-- GLB import/export for triangle meshes, base PBR values, ASTRA-style weighted joints and bone rotation clips.
+- GLB import/export for triangle meshes, UV TEXCOORD_0 data, base PBR values, ASTRA-style weighted joints and bone rotation clips.
+- Basic UV editor with planar/cylindrical/spherical projection, UV wireframe preview and coordinate transforms.
 
 ## Important limitations
-The character is a stylized procedural blockout, not a photorealistic model. Edit Mode supports direct viewport ray-picking and transforms the linked mesh vertices for a selected component; edge loops and topology create/delete tools are still pending. Its generated base character uses GPU smooth vertex skinning with two adjacent bone influences per vertex, but ASTRA does not yet include weight painting, IK, constraints or automated rigging for arbitrary imported meshes. GLB import is intended for ASTRA-style skin coordinates and simple GLB assets; arbitrary inverse-bind transforms and all external skinning layouts are not yet supported. Sculpt Mode now has a basic localized viewport brush for unrigged meshes; symmetry, remesh, multiresolution and skin-aware sculpting remain unimplemented. UV editing, texture painting, full PBR maps, import/round-trip support, simulation and production rendering are still pending.
+The character is a stylized procedural blockout, not a photorealistic model. Edit Mode supports direct viewport ray-picking and transforms the linked mesh vertices for a selected component; edge loops and topology create/delete tools are still pending. Its generated base character uses GPU smooth vertex skinning with two adjacent bone influences per vertex, but ASTRA does not yet include weight painting, IK, constraints or automated rigging for arbitrary imported meshes. GLB import is intended for ASTRA-style skin coordinates and simple GLB assets; arbitrary inverse-bind transforms and all external skinning layouts are not yet supported. Sculpt Mode now has a basic localized viewport brush for unrigged meshes; symmetry, remesh, multiresolution and skin-aware sculpting remain unimplemented. Full UV seam editing, island unwrap/packing, texture painting, full PBR maps, broad external GLB round-trip coverage, simulation and production rendering are still pending.
 
 ASTRA is not yet equivalent to Blender. See docs/BLENDER_PARITY_ROADMAP.md for the feature-by-feature gap list and release acceptance gates.
 

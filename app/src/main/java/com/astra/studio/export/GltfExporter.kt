@@ -245,6 +245,12 @@ object GltfExporter {
             val attributes = JSONObject()
                 .put("POSITION", positionAccessor)
                 .put("NORMAL", normalAccessor)
+            if (obj.uvCoordinates.size == count * 2 && obj.uvCoordinates.all { it.isFinite() }) {
+                val (uvOffset, uvLength) = binary.floats(obj.uvCoordinates.toFloatArray())
+                val uvView = addView(uvOffset, uvLength, 34962)
+                val uvAccessor = addAccessor(uvView, 5126, count, "VEC2")
+                attributes.put("TEXCOORD_0", uvAccessor)
+            }
             if (jointAccessor != null && weightAccessor != null) {
                 attributes.put("JOINTS_0", jointAccessor)
                 attributes.put("WEIGHTS_0", weightAccessor)

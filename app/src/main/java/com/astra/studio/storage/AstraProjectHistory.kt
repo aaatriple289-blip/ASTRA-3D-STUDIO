@@ -104,6 +104,7 @@ class AstraProjectHistory(
         var total = 0L
         project.objects.forEach { obj ->
             total += obj.customVertices.size.toLong()
+            total += obj.uvCoordinates.size.toLong()
             total += obj.skinWeights.size.toLong()
             total += obj.color.size.toLong()
         }

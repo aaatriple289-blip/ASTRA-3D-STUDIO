@@ -129,6 +129,11 @@ object GltfImporter {
                 val positions = readFloatAccessor(positionAccessor, accessors, bufferViews, bin)
                 val vertexCount = positions.size / 3
                 if (vertexCount == 0) continue
+                val uvAccessor = attributes.optInt("TEXCOORD_0", -1)
+                val rawUvs = if (uvAccessor in 0 until accessors.length()) {
+                    readFloatAccessor(uvAccessor, accessors, bufferViews, bin)
+                } else FloatArray(0)
+                val hasUvs = rawUvs.size >= vertexCount * 2
 
                 val normalAccessor = attributes.optInt("NORMAL", -1)
                 val normals = if (normalAccessor in 0 until accessors.length()) {
@@ -172,6 +177,7 @@ object GltfImporter {
                 val importedSkinWeights = ArrayList<Float>(indices.size * 4)
 
                 val meshVertices = ArrayList<Float>(indices.size * 6)
+                val importedUvs = ArrayList<Float>(if (hasUvs) indices.size * 2 else 0)
                 var index = 0
                 while (index + 2 < indices.size) {
                     val ia = indices[index]
@@ -191,6 +197,10 @@ object GltfImporter {
                             meshVertices.add(faceNormal[0]); meshVertices.add(faceNormal[1]); meshVertices.add(faceNormal[2])
                         } else {
                             meshVertices.add(normals[p]); meshVertices.add(normals[p + 1]); meshVertices.add(normals[p + 2])
+                        }
+                        if (hasUvs) {
+                            importedUvs.add(rawUvs[vertexIndex * 2])
+                            importedUvs.add(rawUvs[vertexIndex * 2 + 1])
                         }
                         if (hasMultiWeightSkin) {
                             for (slot in 0 until 4) {
@@ -223,6 +233,7 @@ object GltfImporter {
                     skinJointIndices = if (hasMultiWeightSkin) importedJointIndices else emptyList(),
                     skinWeights = if (hasMultiWeightSkin) importedSkinWeights else emptyList(),
                     customVertices = meshVertices,
+                    uvCoordinates = if (hasUvs) importedUvs else emptyList(),
                     metallic = metallic.coerceIn(0f, 1f),
                     roughness = roughness.coerceIn(0.04f, 1f)
                 ))

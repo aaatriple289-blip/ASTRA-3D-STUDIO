@@ -108,6 +108,7 @@ object HumanoidFactory {
                 skinJointIndices = jointIndices.toList(),
                 skinWeights = weights.toList(),
                 customVertices = custom.toList(),
+                uvCoordinates = AstraUVMapping.generate(custom.toList(), "SPHERICAL"),
                 metallic = 0f,
                 roughness = 0.78f
             ))

@@ -690,7 +690,7 @@ private fun EditorScreen() {
                 OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.smooth(it, 0.22f) } }, enabled = selectedIndex >= 0) { Text("Smooth") }
                 OutlinedButton(
                     onClick = { editSelectedMesh { AstraMeshEditing.subdivide(it) } },
-                    enabled = selectedIndex >= 0 && selected?.skinBoneNames?.isEmpty() == true
+                    enabled = selectedIndex >= 0
                 ) { Text("Subdivide") }
                 OutlinedButton(onClick = {
                     if (selectedIndex >= 0) {

@@ -6,7 +6,7 @@ import java.util.UUID
 @Serializable
 data class AstraProject(
     val title: String = "Untitled Scene",
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 3,
     val objects: List<AstraObject> = emptyList(),
     val rig: AstraRig = AstraRig(),
     val animations: List<AstraAnimationClip> = emptyList()
@@ -26,6 +26,7 @@ data class AstraObject(
     val skinJointIndices: List<Int> = emptyList(),
     val skinWeights: List<Float> = emptyList(),
     val customVertices: List<Float> = emptyList(),
+    val uvCoordinates: List<Float> = emptyList(),
     val meshRevision: Int = 0,
     val metallic: Float = 0f,
     val roughness: Float = 0.65f

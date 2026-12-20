@@ -15,7 +15,8 @@ class AstraProjectSerializationTest {
             customVertices = listOf(-1f, 0f, 0f, -1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 1f, 0f),
             meshRevision = 3,
             metallic = 0.7f,
-            roughness = 0.24f
+            roughness = 0.24f,
+            uvCoordinates = listOf(0f, 0f, 1f, 0f, 0.5f, 1f)
         )
         val posedRig = character.rig.copy(
             bones = character.rig.bones.map {
@@ -39,6 +40,7 @@ class AstraProjectSerializationTest {
         assertEquals(source.meshRevision, decoded.objects.single().meshRevision)
         assertEquals(source.metallic, decoded.objects.single().metallic, 0f)
         assertEquals(source.roughness, decoded.objects.single().roughness, 0f)
+        assertEquals(source.uvCoordinates, decoded.objects.single().uvCoordinates)
     }
 
     @Test
