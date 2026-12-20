@@ -10,7 +10,9 @@ class HumanoidFactoryTest {
         val result = HumanoidFactory.create()
         assertEquals(17, result.rig.bones.size)
         assertEquals(listOf("Idle", "Walk", "Run"), result.animations.map { it.name })
-        assertTrue(result.objects.size >= 24)
+        assertTrue(result.objects.size >= 27)
+        assertTrue(result.objects.any { it.name.endsWith("Hair Cap") })
+        assertTrue(result.objects.any { it.name.endsWith("Eyebrow L") })
         assertTrue(result.objects.any { it.skinBoneNames.size == 2 })
         assertTrue(result.objects.all { obj ->
             obj.skinWeights.size == (obj.customVertices.size / 6) * 4 &&
