@@ -114,6 +114,82 @@ object AstraAnimationFactory {
         }
         return AstraAnimationClip("Run", 24, 24, true, keys)
     }
+
+    fun wave(): AstraAnimationClip = AstraAnimationClip(
+        name = "Wave",
+        durationFrames = 72,
+        framesPerSecond = 24,
+        loop = false,
+        keyframes = listOf(
+            AstraKeyframe(0, "upperArm.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "forearm.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(12, "upperArm.R", listOf(0f, 0f, -125f)),
+            AstraKeyframe(12, "forearm.R", listOf(-35f, 0f, 0f)),
+            AstraKeyframe(24, "upperArm.R", listOf(0f, 0f, -125f)),
+            AstraKeyframe(24, "forearm.R", listOf(-35f, 0f, 0f)),
+            AstraKeyframe(36, "upperArm.R", listOf(0f, 0f, -115f)),
+            AstraKeyframe(36, "forearm.R", listOf(-35f, 0f, 0f)),
+            AstraKeyframe(48, "upperArm.R", listOf(0f, 0f, -135f)),
+            AstraKeyframe(48, "forearm.R", listOf(-35f, 0f, 0f)),
+            AstraKeyframe(60, "upperArm.R", listOf(0f, 0f, -125f)),
+            AstraKeyframe(60, "forearm.R", listOf(-35f, 0f, 0f)),
+            AstraKeyframe(72, "upperArm.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(72, "forearm.R", listOf(0f, 0f, 0f))
+        )
+    )
+
+    fun jump(): AstraAnimationClip = AstraAnimationClip(
+        name = "Jump",
+        durationFrames = 36,
+        framesPerSecond = 24,
+        loop = false,
+        keyframes = listOf(
+            AstraKeyframe(0, "thigh.L", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "thigh.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "shin.L", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "shin.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(8, "thigh.L", listOf(28f, 0f, 0f)),
+            AstraKeyframe(8, "thigh.R", listOf(28f, 0f, 0f)),
+            AstraKeyframe(8, "shin.L", listOf(48f, 0f, 0f)),
+            AstraKeyframe(8, "shin.R", listOf(48f, 0f, 0f)),
+            AstraKeyframe(18, "thigh.L", listOf(-18f, 0f, 0f)),
+            AstraKeyframe(18, "thigh.R", listOf(-18f, 0f, 0f)),
+            AstraKeyframe(18, "shin.L", listOf(8f, 0f, 0f)),
+            AstraKeyframe(18, "shin.R", listOf(8f, 0f, 0f)),
+            AstraKeyframe(28, "thigh.L", listOf(10f, 0f, 0f)),
+            AstraKeyframe(28, "thigh.R", listOf(10f, 0f, 0f)),
+            AstraKeyframe(28, "shin.L", listOf(18f, 0f, 0f)),
+            AstraKeyframe(28, "shin.R", listOf(18f, 0f, 0f)),
+            AstraKeyframe(36, "thigh.L", listOf(0f, 0f, 0f)),
+            AstraKeyframe(36, "thigh.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(36, "shin.L", listOf(0f, 0f, 0f)),
+            AstraKeyframe(36, "shin.R", listOf(0f, 0f, 0f))
+        )
+    )
+
+    fun crouch(): AstraAnimationClip = AstraAnimationClip(
+        name = "Crouch",
+        durationFrames = 24,
+        framesPerSecond = 24,
+        loop = true,
+        keyframes = listOf(
+            AstraKeyframe(0, "thigh.L", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "thigh.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "shin.L", listOf(0f, 0f, 0f)),
+            AstraKeyframe(0, "shin.R", listOf(0f, 0f, 0f)),
+            AstraKeyframe(12, "thigh.L", listOf(0f, 0f, 55f)),
+            AstraKeyframe(12, "thigh.R", listOf(0f, 0f, -55f)),
+            AstraKeyframe(12, "shin.L", listOf(0f, 0f, -75f)),
+            AstraKeyframe(12, "shin.R", listOf(0f, 0f, 75f)),
+            AstraKeyframe(24, "thigh.L", listOf(0f, 0f, 55f)),
+            AstraKeyframe(24, "thigh.R", listOf(0f, 0f, -55f)),
+            AstraKeyframe(24, "shin.L", listOf(0f, 0f, -75f)),
+            AstraKeyframe(24, "shin.R", listOf(0f, 0f, 75f))
+        )
+    )
+
+    fun motionPack(): List<AstraAnimationClip> = listOf(wave(), jump(), crouch())
+
 }
 
 object AstraColors {

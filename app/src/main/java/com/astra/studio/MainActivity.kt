@@ -547,6 +547,16 @@ private fun EditorScreen() {
                         currentFrame = 0f
                         playing = false
                     }) { Text("+ Clip") }
+                    OutlinedButton(onClick = {
+                        val existing = animations.map { it.name }.toSet()
+                        val added = AstraAnimationFactory.motionPack().filter { it.name !in existing }
+                        animations = animations + added
+                        if (added.isNotEmpty()) {
+                            activeAnimationIndex = animations.lastIndex
+                            currentFrame = 0f
+                            playing = false
+                        }
+                    }) { Text("Motion Pack +3") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { playing = !playing }) { Text(if (playing) "Pause" else "Play") }

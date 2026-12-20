@@ -9,7 +9,7 @@ data class MeshData(val vertices: FloatArray) {
 }
 
 object AstraMeshFactory {
-    fun createHumanoidPart(): MeshData = sphere(12, 16)
+    fun createHumanoidPart(): MeshData = sphere(20, 24)
 
     fun create(kind: String): MeshData = when (kind.uppercase()) {
         "CUBE" -> cube()

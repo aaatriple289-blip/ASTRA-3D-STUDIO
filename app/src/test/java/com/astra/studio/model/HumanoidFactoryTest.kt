@@ -19,6 +19,16 @@ class HumanoidFactoryTest {
     }
 
     @Test
+    fun motionPackHasUsefulRigTracks() {
+        val pack = AstraAnimationFactory.motionPack()
+        assertEquals(listOf("Wave", "Jump", "Crouch"), pack.map { it.name })
+        assertTrue(pack.first().keyframes.any { it.boneName == "forearm.R" })
+        assertTrue(pack[1].keyframes.any { it.boneName == "thigh.L" })
+        assertTrue(pack[2].keyframes.any { it.boneName == "shin.R" })
+        assertTrue(pack.all { it.keyframes.all { key -> key.frame in 0..it.durationFrames } })
+    }
+
+    @Test
     fun everyBoneParentExists() {
         val rig = HumanoidFactory.create().rig
         val names = rig.bones.map { it.name }.toSet()
