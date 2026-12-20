@@ -1,9 +1,16 @@
 package com.astra.studio.model
+
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
 @Serializable
-data class AstraProject(val title: String = "Untitled Scene", val schemaVersion: Int = 1, val objects: List<AstraObject> = emptyList())
+data class AstraProject(
+    val title: String = "Untitled Scene",
+    val schemaVersion: Int = 2,
+    val objects: List<AstraObject> = emptyList(),
+    val rig: AstraRig = AstraRig(),
+    val animations: List<AstraAnimationClip> = emptyList()
+)
 
 @Serializable
 data class AstraObject(
@@ -13,9 +20,92 @@ data class AstraObject(
     val position: List<Float> = listOf(0f, 0f, 0f),
     val rotation: List<Float> = listOf(0f, 0f, 0f),
     val scale: List<Float> = listOf(1f, 1f, 1f),
-    val color: List<Float> = listOf(0.34f, 0.62f, 0.95f, 1f)
+    val color: List<Float> = listOf(0.34f, 0.62f, 0.95f, 1f),
+    val boneName: String? = null,
+    val customVertices: List<Float> = emptyList()
 ) {
-    companion object { fun create(kind: String, name: String) = AstraObject(name = name, kind = kind.uppercase()) }
+    companion object {
+        fun create(kind: String, name: String) = AstraObject(name = name, kind = kind.uppercase())
+    }
+}
+
+@Serializable
+data class AstraRig(
+    val name: String = "Armature",
+    val bones: List<AstraBone> = emptyList()
+)
+
+@Serializable
+data class AstraBone(
+    val name: String,
+    val parent: String? = null,
+    val position: List<Float> = listOf(0f, 0f, 0f),
+    val rotation: List<Float> = listOf(0f, 0f, 0f),
+    val scale: List<Float> = listOf(1f, 1f, 1f)
+)
+
+@Serializable
+data class AstraKeyframe(
+    val frame: Int,
+    val boneName: String,
+    val rotation: List<Float>
+)
+
+@Serializable
+data class AstraAnimationClip(
+    val name: String,
+    val durationFrames: Int = 24,
+    val framesPerSecond: Int = 24,
+    val loop: Boolean = true,
+    val keyframes: List<AstraKeyframe> = emptyList()
+)
+
+object AstraAnimationFactory {
+    fun idle(): AstraAnimationClip = AstraAnimationClip(
+        name = "Idle",
+        durationFrames = 48,
+        framesPerSecond = 24,
+        loop = true,
+        keyframes = listOf(
+            AstraKeyframe(0, "head", listOf(0f, 0f, -1.5f)),
+            AstraKeyframe(24, "head", listOf(0f, 0f, 1.5f)),
+            AstraKeyframe(48, "head", listOf(0f, 0f, -1.5f))
+        )
+    )
+
+    fun walk(): AstraAnimationClip {
+        val keys = ArrayList<AstraKeyframe>()
+        val poses = listOf(
+            mapOf("upperArm.L" to -28f, "upperArm.R" to 28f, "thigh.L" to 30f, "thigh.R" to -30f, "shin.L" to 12f, "shin.R" to 12f),
+            mapOf("upperArm.L" to 0f, "upperArm.R" to 0f, "thigh.L" to 0f, "thigh.R" to 0f, "shin.L" to 25f, "shin.R" to 25f),
+            mapOf("upperArm.L" to 28f, "upperArm.R" to -28f, "thigh.L" to -30f, "thigh.R" to 30f, "shin.L" to 12f, "shin.R" to 12f),
+            mapOf("upperArm.L" to 0f, "upperArm.R" to 0f, "thigh.L" to 0f, "thigh.R" to 0f, "shin.L" to 25f, "shin.R" to 25f),
+            mapOf("upperArm.L" to -28f, "upperArm.R" to 28f, "thigh.L" to 30f, "thigh.R" to -30f, "shin.L" to 12f, "shin.R" to 12f)
+        )
+        poses.forEachIndexed { index, pose ->
+            pose.forEach { (bone, angle) ->
+                keys.add(AstraKeyframe(index * 6, bone, listOf(angle, 0f, 0f)))
+            }
+        }
+        return AstraAnimationClip("Walk", 24, 24, true, keys)
+    }
+
+    fun run(): AstraAnimationClip {
+        val keys = ArrayList<AstraKeyframe>()
+        val poses = listOf(
+            mapOf("upperArm.L" to -55f, "upperArm.R" to 55f, "thigh.L" to 48f, "thigh.R" to -48f, "shin.L" to 42f, "shin.R" to 42f),
+            mapOf("upperArm.L" to 0f, "upperArm.R" to 0f, "thigh.L" to 0f, "thigh.R" to 0f, "shin.L" to 65f, "shin.R" to 65f),
+            mapOf("upperArm.L" to 55f, "upperArm.R" to -55f, "thigh.L" to -48f, "thigh.R" to 48f, "shin.L" to 42f, "shin.R" to 42f),
+            mapOf("upperArm.L" to 0f, "upperArm.R" to 0f, "thigh.L" to 0f, "thigh.R" to 0f, "shin.L" to 65f, "shin.R" to 65f),
+            mapOf("upperArm.L" to -55f, "upperArm.R" to 55f, "thigh.L" to 48f, "thigh.R" to -48f, "shin.L" to 42f, "shin.R" to 42f)
+        )
+        poses.forEachIndexed { index, pose ->
+            pose.forEach { (bone, angle) ->
+                keys.add(AstraKeyframe(index * 6, bone, listOf(angle, 0f, 0f)))
+            }
+        }
+        return AstraAnimationClip("Run", 24, 24, true, keys)
+    }
 }
 
 object AstraColors {

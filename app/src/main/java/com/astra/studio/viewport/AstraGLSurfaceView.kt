@@ -1,8 +1,11 @@
 package com.astra.studio.viewport
+
 import android.content.Context
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import com.astra.studio.model.AstraAnimationClip
+import com.astra.studio.model.AstraBone
 import com.astra.studio.model.AstraObject
 
 class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
@@ -25,7 +28,14 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
         preserveEGLContextOnPause = true
     }
 
-    fun syncScene(objects: List<AstraObject>) { sceneRenderer.setScene(objects) }
+    fun syncScene(
+        objects: List<AstraObject>,
+        bones: List<AstraBone>,
+        animation: AstraAnimationClip?,
+        frame: Float
+    ) {
+        sceneRenderer.setScene(objects, bones, animation, frame)
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)

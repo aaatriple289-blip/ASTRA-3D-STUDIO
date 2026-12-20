@@ -1,28 +1,25 @@
 # ASTRA 3D STUDIO
 
-Android-first 3D creation studio. This repository starts with a functional V1 foundation: an interactive OpenGL ES viewport, primitive mesh creation, selection, transforms, material presets, project save/open, and GLB export.
+ASTRA is an Android-first 3D creation studio under active development.
 
-## Current renderer
-The V1 viewport uses OpenGL ES 2.0 directly so the first editor is genuinely interactive on Android devices. It is not yet a full Blender replacement and does not claim to include the planned sculpting, retopology, UV painting, character rigging, simulation, or production rendering systems.
+## Current internal milestone
+- OpenGL ES real-time viewport with orbit and zoom.
+- Cube, sphere, plane and cylinder primitives.
+- Scene list, object transforms and material color presets.
+- Native editable .astra project save/open.
+- Procedural humanoid base made from separate smooth mesh parts.
+- 17-joint hierarchical rig with bone posing.
+- Idle, Walk and Run clips, playback, timeline scrubbing and manual bone keyframes.
+- GLB export is being extended for skinning and animation; verify each export in an independent glTF viewer before production use.
 
 ## Build
-GitHub Actions builds app/build/outputs/apk/debug/app-debug.apk on pushes to main and manual workflow dispatch. Successful builds are attached to a versioned GitHub Release.
+GitHub Actions runs unit tests and creates an internal debug APK artifact. Development builds are not published as public Releases.
 
 Requirements: JDK 17, Android SDK Platform 35, Gradle 8.9.
 
-Run: gradle assembleDebug
+## Important limitations
+This is not yet equivalent to Blender. The current human is a procedural blockout, not a photorealistic character. The rig attaches separate body parts rigidly to bones; smooth multi-bone skin weights, IK, weight painting, sculpting, vertex/edge/face editing, UV tools, texture painting, full PBR maps, and simulation are still on the roadmap.
 
-## V1 features
-- Real-time 3D viewport with orbit and pinch zoom
-- Cube, UV sphere, plane, and cylinder primitives
-- Scene object list and active-object selection
-- Move, rotate, and scale editing
-- Material color presets
-- Save/open native .astra JSON projects
-- Export scene geometry as binary glTF (.glb)
+The 300 MB+ download and 1 GB+ installed-size goals are not met. Future size must come from licensed, useful assets and real engine capabilities, never padding or duplicate data.
 
-## Asset-size policy
-No empty files, random padding, duplicate assets, or fake datasets are included. The current source foundation is intentionally lightweight. The requested 300 MB+ download and 1 GB+ installed footprint are not yet achieved; they require a curated, licensed asset library that is actually usable in the editor. CI reports the real APK size rather than pretending this target has been met.
-
-## License
-Application source: Apache-2.0. Third-party components retain their own licenses.
+See docs/BLENDER_PARITY_ROADMAP.md for the feature-by-feature implementation and acceptance gates.

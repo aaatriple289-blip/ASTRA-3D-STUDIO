@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -33,6 +34,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +51,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.astra.studio.ai.OpenAICompatibleAdapter
 import com.astra.studio.export.GltfExporter
+import com.astra.studio.model.AstraAnimationClip
+import com.astra.studio.model.AstraAnimationFactory
+import com.astra.studio.model.AstraBone
 import com.astra.studio.model.AstraColors
+import com.astra.studio.model.AstraKeyframe
 import com.astra.studio.model.AstraObject
 import com.astra.studio.model.AstraProject
+import com.astra.studio.model.AstraRig
+import com.astra.studio.model.HumanoidFactory
 import com.astra.studio.storage.AstraProjectStore
 import com.astra.studio.viewport.AstraGLSurfaceView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -65,10 +75,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AstraStudioApp() {
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFF74A9FF), secondary = Color(0xFF7EE0C3),
-        background = Color(0xFF0B1018), surface = Color(0xFF151D29)
+        primary = Color(0xFF74A9FF),
+        secondary = Color(0xFF7EE0C3),
+        background = Color(0xFF0B1018),
+        surface = Color(0xFF151D29)
     )) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF0B1018)) { EditorScreen() }
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF0B1018)) {
+            EditorScreen()
+        }
     }
 }
 
@@ -78,8 +92,14 @@ private fun EditorScreen() {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val objects = remember { mutableStateListOf(AstraObject.create("CUBE", "Cube 1")) }
+    var rig by remember { mutableStateOf(AstraRig()) }
+    var animations by remember { mutableStateOf(emptyList<AstraAnimationClip>()) }
     var selectedId by remember { mutableStateOf(objects.first().id) }
+    var selectedBone by remember { mutableStateOf("root") }
     var transformMode by remember { mutableStateOf("MOVE") }
+    var activeAnimationIndex by remember { mutableIntStateOf(0) }
+    var currentFrame by remember { mutableFloatStateOf(0f) }
+    var playing by remember { mutableStateOf(false) }
     var aiPrompt by remember { mutableStateOf("") }
     var aiKey by remember { mutableStateOf("") }
     var aiAnswer by remember { mutableStateOf("") }
@@ -87,6 +107,22 @@ private fun EditorScreen() {
     val glView = remember { AstraGLSurfaceView(context) }
     val selectedIndex = objects.indexOfFirst { it.id == selectedId }
     val selected = objects.getOrNull(selectedIndex)
+    val activeAnimation = animations.getOrNull(activeAnimationIndex)
+    val maxFrame = (activeAnimation?.durationFrames ?: 24).coerceAtLeast(1).toFloat()
+    val activeBone = rig.bones.firstOrNull { it.name == selectedBone }
+
+    fun makeProject() = AstraProject(objects = objects.toList(), rig = rig, animations = animations)
+
+    val saveProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                it.write(AstraProjectStore.encode(makeProject()))
+            } ?: error("Tidak dapat menulis file")
+            scope.launch { snackbar.showSnackbar("Proyek ASTRA berhasil disimpan") }
+        }.onFailure { error ->
+            scope.launch { snackbar.showSnackbar("Simpan gagal: " + error.message) }
+        }
+    }
 
     val openProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) runCatching {
@@ -95,95 +131,249 @@ private fun EditorScreen() {
             val project = AstraProjectStore.decode(text)
             objects.clear()
             objects.addAll(project.objects)
+            rig = project.rig
+            animations = project.animations
             selectedId = objects.firstOrNull()?.id.orEmpty()
+            selectedBone = rig.bones.firstOrNull()?.name ?: "root"
+            activeAnimationIndex = 0
+            currentFrame = 0f
+            playing = false
             scope.launch { snackbar.showSnackbar("Proyek " + project.title + " berhasil dibuka") }
         }.onFailure { error ->
-            scope.launch { snackbar.showSnackbar("Gagal membuka proyek: " + error.message) }
+            scope.launch { snackbar.showSnackbar("Buka gagal: " + error.message) }
         }
     }
 
     val exportGlb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { uri: Uri? ->
         if (uri != null) runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { GltfExporter.write(objects.toList(), it) }
-                ?: error("Tidak dapat menulis file")
-            scope.launch { snackbar.showSnackbar("GLB berhasil diekspor") }
+            context.contentResolver.openOutputStream(uri)?.use {
+                GltfExporter.write(objects.toList(), rig, animations, it)
+            } ?: error("Tidak dapat menulis file")
+            scope.launch { snackbar.showSnackbar("Static GLB berhasil diekspor; rig/animasi belum disertakan.") }
         }.onFailure { error ->
             scope.launch { snackbar.showSnackbar("Ekspor gagal: " + error.message) }
         }
     }
 
-    LaunchedEffect(objects.toList()) { glView.syncScene(objects.toList()) }
+    LaunchedEffect(objects.toList(), rig, activeAnimation, currentFrame) {
+        glView.syncScene(objects.toList(), rig.bones, activeAnimation, currentFrame)
+    }
+
+    LaunchedEffect(playing, activeAnimationIndex, animations) {
+        while (playing && activeAnimation != null) {
+            delay(42L)
+            currentFrame = if (currentFrame + 1f >= maxFrame) {
+                if (activeAnimation.loop) 0f else maxFrame
+            } else currentFrame + 1f
+            if (!activeAnimation.loop && currentFrame >= maxFrame) playing = false
+        }
+    }
+
+    fun updateBoneRotation(axis: Int, amount: Float) {
+        rig = rig.copy(bones = rig.bones.map { bone ->
+            if (bone.name == selectedBone) {
+                val rotation = bone.rotation.toMutableList()
+                rotation[axis] = rotation[axis] + amount
+                bone.copy(rotation = rotation)
+            } else bone
+        })
+    }
+
+    fun addKeyframe() {
+        val animation = activeAnimation ?: return
+        val bone = activeBone ?: return
+        val key = AstraKeyframe(currentFrame.toInt(), bone.name, bone.rotation)
+        val updated = animation.copy(
+            keyframes = animation.keyframes.filterNot {
+                it.frame == key.frame && it.boneName == key.boneName
+            } + key
+        )
+        animations = animations.toMutableList().also { it[activeAnimationIndex] = updated }
+        scope.launch { snackbar.showSnackbar("Keyframe dibuat: ${bone.name}, frame ${key.frame}") }
+    }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = Color(0xFF0B1018)) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(14.dp),
+            modifier = Modifier.fillMaxSize().padding(padding)
+                .verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("ASTRA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                    Text("3D STUDIO  •  V1 EDITOR", color = Color(0xFF8FA4C1), fontSize = 11.sp, letterSpacing = 1.5.sp)
+                    Text("3D STUDIO • MOBILE CREATOR", color = Color(0xFF8FA4C1), fontSize = 11.sp, letterSpacing = 1.2.sp)
                 }
-                Text("LOCAL PROJECT", color = Color(0xFF7EE0C3), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("DEVELOPMENT", color = Color(0xFF7EE0C3), fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                Button(onClick = {
-                    val file = AstraProjectStore.save(context, AstraProject(objects = objects.toList()))
-                    scope.launch { snackbar.showSnackbar("Tersimpan: " + file.name) }
-                }) { Text("Save") }
-                OutlinedButton(onClick = { openProject.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Open") }
-                OutlinedButton(onClick = { exportGlb.launch("astra-scene.glb") }) { Text("Export GLB") }
+                Button(onClick = { saveProject.launch("astra-project.astra") }) { Text("Save Project") }
+                OutlinedButton(onClick = {
+                    openProject.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }) { Text("Open") }
+                OutlinedButton(onClick = { exportGlb.launch("astra-static-scene.glb") }) { Text("Export GLB") }
             }
 
-            SectionTitle("3D VIEWPORT")
-            AndroidView(factory = { glView }, modifier = Modifier.fillMaxWidth().height(330.dp)
-                .background(Color(0xFF111A27), RoundedCornerShape(18.dp)))
+            SectionTitle("REAL-TIME 3D VIEWPORT")
+            AndroidView(
+                factory = { glView },
+                modifier = Modifier.fillMaxWidth().height(330.dp)
+                    .background(Color(0xFF111A27), RoundedCornerShape(18.dp))
+            )
             Text("Drag untuk orbit • Cubit untuk zoom", color = Color(0xFF7E90A8), fontSize = 11.sp)
 
-            SectionTitle("ADD OBJECT")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("CUBE", "SPHERE", "PLANE", "CYLINDER").forEach { kind ->
+            SectionTitle("PROCEDURAL CHARACTER / RIG BUILDER")
+            Button(
+                onClick = {
+                    val character = HumanoidFactory.create("ASTRA Human")
+                    objects.clear()
+                    objects.addAll(character.objects)
+                    rig = character.rig
+                    animations = character.animations
+                    selectedId = character.objects.firstOrNull()?.id.orEmpty()
+                    selectedBone = "root"
+                    activeAnimationIndex = 0
+                    currentFrame = 0f
+                    playing = false
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Create Rigged Human Base") }
+            Text(
+                "Membuat base human low-cost dengan hierarki 17 tulang dan klip Idle, Walk, Run. Bagian tubuh adalah mesh terpisah yang dipasang kaku ke tulang (rig segment). Ini belum deformasi skin-weight halus atau karakter fotorealistis.",
+                color = Color(0xFF8FA4C1), fontSize = 11.sp
+            )
+
+            SectionTitle("SKELETON / BONE EDITOR")
+            if (rig.bones.isEmpty()) {
+                Text("Belum ada armature.", color = Color(0xFF8FA4C1))
+            } else {
+                Text("Tulang aktif: $selectedBone", color = Color(0xFFB8C8DD), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    rig.bones.forEach { bone ->
+                        OutlinedButton(
+                            onClick = { selectedBone = bone.name },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selectedBone == bone.name) Color(0xFF315B8C) else Color(0xFF151D29),
+                                contentColor = Color.White
+                            )
+                        ) { Text(bone.name, fontSize = 10.sp) }
+                    }
+                }
+                Text("Rotate selected bone", color = Color(0xFF8FA4C1), fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("X", "Y", "Z").forEachIndexed { axis, label ->
+                        OutlinedButton(onClick = { updateBoneRotation(axis, -15f) }) { Text("-$label") }
+                        OutlinedButton(onClick = { updateBoneRotation(axis, 15f) }) { Text("+$label") }
+                    }
                     OutlinedButton(onClick = {
-                        val obj = AstraObject.create(kind, kind + " " + (objects.size + 1))
-                        objects.add(obj); selectedId = obj.id
-                    }) { Text("+ " + kind) }
+                        rig = rig.copy(bones = rig.bones.map {
+                            if (it.name == selectedBone) it.copy(rotation = listOf(0f, 0f, 0f)) else it
+                        })
+                    }) { Text("Reset") }
                 }
             }
 
-            SectionTitle("SCENE")
-            if (objects.isEmpty()) {
-                Text("Scene masih kosong. Tambahkan objek untuk mulai.", color = Color(0xFF8FA4C1))
+            SectionTitle("ANIMATION CLIPS / TIMELINE")
+            if (animations.isEmpty()) {
+                Text("Buat karakter rigged untuk memulai.", color = Color(0xFF8FA4C1))
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    objects.forEach { obj ->
-                        val active = obj.id == selectedId
-                        OutlinedButton(
-                            onClick = { selectedId = obj.id },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (active) Color(0xFF1D3554) else Color(0xFF111A27),
-                                contentColor = Color.White
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    animations.forEachIndexed { index, animation ->
+                        Button(
+                            onClick = {
+                                playing = false
+                                activeAnimationIndex = index
+                                currentFrame = 0f
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (index == activeAnimationIndex) Color(0xFF315B8C) else Color(0xFF202A38)
                             )
-                        ) {
-                            val marker = if (active) "●" else "○"
-                            Text(marker + "  " + obj.name + "  •  " + obj.kind, modifier = Modifier.fillMaxWidth())
-                        }
+                        ) { Text(animation.name) }
+                    }
+                    OutlinedButton(onClick = {
+                        animations = animations + AstraAnimationClip(
+                            name = "Custom ${animations.size + 1}",
+                            durationFrames = 48,
+                            framesPerSecond = 24,
+                            loop = false
+                        )
+                        activeAnimationIndex = animations.size
+                        currentFrame = 0f
+                        playing = false
+                    }) { Text("+ Clip") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { playing = !playing }) { Text(if (playing) "Pause" else "Play") }
+                    OutlinedButton(onClick = { playing = false; currentFrame = 0f }) { Text("Rewind") }
+                    OutlinedButton(onClick = { addKeyframe() }, enabled = activeBone != null) { Text("Set Keyframe") }
+                }
+                Text(
+                    "Frame ${currentFrame.toInt()} / ${maxFrame.toInt()} • ${activeAnimation?.framesPerSecond ?: 24} FPS • ${activeAnimation?.keyframes?.size ?: 0} keys",
+                    color = Color(0xFFB8C8DD), fontSize = 12.sp
+                )
+                Slider(
+                    value = currentFrame.coerceIn(0f, maxFrame),
+                    onValueChange = { playing = false; currentFrame = it },
+                    valueRange = 0f..maxFrame
+                )
+            }
+
+            SectionTitle("ADD MESH")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf("CUBE", "SPHERE", "PLANE", "CYLINDER").forEach { kind ->
+                    OutlinedButton(onClick = {
+                        val obj = AstraObject.create(kind, "$kind ${objects.size + 1}")
+                        objects.add(obj)
+                        selectedId = obj.id
+                    }) { Text("+ $kind") }
+                }
+            }
+
+            SectionTitle("SCENE OBJECTS")
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                objects.forEach { obj ->
+                    val active = obj.id == selectedId
+                    OutlinedButton(
+                        onClick = { selectedId = obj.id },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (active) Color(0xFF1D3554) else Color(0xFF111A27),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text((if (active) "●  " else "○  ") + obj.name, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
 
-            SectionTitle("TRANSFORM")
+            SectionTitle("OBJECT TRANSFORM")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
-                    Button(onClick = { transformMode = mode },
-                        colors = ButtonDefaults.buttonColors(containerColor =
-                            if (transformMode == mode) Color(0xFF315B8C) else Color(0xFF202A38))) { Text(mode) }
+                    Button(
+                        onClick = { transformMode = mode },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (transformMode == mode) Color(0xFF315B8C) else Color(0xFF202A38)
+                        )
+                    ) { Text(mode) }
                 }
+                OutlinedButton(
+                    onClick = {
+                        if (selectedIndex >= 0) {
+                            objects.removeAt(selectedIndex)
+                            selectedId = objects.firstOrNull()?.id.orEmpty()
+                        }
+                    },
+                    enabled = selectedIndex >= 0
+                ) { Text("Delete") }
             }
-            Text("Objek aktif: " + (selected?.name ?: "Tidak ada"), color = Color(0xFFB8C8DD), fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            Text("Object: ${selected?.name ?: "None"}", color = Color(0xFFB8C8DD), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 listOf("X", "Y", "Z").forEachIndexed { axis, label ->
                     OutlinedButton(onClick = {
                         if (selectedIndex >= 0) {
@@ -201,7 +391,7 @@ private fun EditorScreen() {
                                 else -> old.copy(scale = values)
                             }
                         }
-                    }) { Text("+" + label) }
+                    }) { Text("+$label") }
                     OutlinedButton(onClick = {
                         if (selectedIndex >= 0) {
                             val old = objects[selectedIndex]
@@ -218,49 +408,68 @@ private fun EditorScreen() {
                                 else -> old.copy(scale = values)
                             }
                         }
-                    }) { Text("-" + label) }
+                    }) { Text("-$label") }
                 }
             }
 
-            SectionTitle("MATERIAL PRESETS")
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            SectionTitle("MATERIAL COLOR PRESETS")
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 AstraColors.presets.forEach { (name, color) ->
                     Button(
                         onClick = {
-                            if (selectedIndex >= 0) objects[selectedIndex] = objects[selectedIndex].copy(color = color)
+                            if (selectedIndex >= 0) {
+                                objects[selectedIndex] = objects[selectedIndex].copy(color = color)
+                            }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(
-                            (color[0] * 255).toInt(), (color[1] * 255).toInt(), (color[2] * 255).toInt()
-                        )),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(
+                                (color[0] * 255).toInt(),
+                                (color[1] * 255).toInt(),
+                                (color[2] * 255).toInt()
+                            )
+                        ),
                         modifier = Modifier.height(40.dp)
-                    ) { Text(name, fontSize = 11.sp, color = Color.White) }
+                    ) { Text(name, fontSize = 11.sp) }
                 }
             }
 
             SectionTitle("AI COMMAND CENTER")
-            Text("Editor tetap dapat digunakan tanpa API key. Adapter cloud bersifat opsional.",
+            Text("Provider cloud opsional; editor dapat digunakan tanpa AI key.",
                 color = Color(0xFF8FA4C1), fontSize = 11.sp)
-            OutlinedTextField(value = aiPrompt, onValueChange = { aiPrompt = it },
-                label = { Text("Prompt atau pertanyaan") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-            OutlinedTextField(value = aiKey, onValueChange = { aiKey = it },
-                label = { Text("OpenAI API key (opsional, tidak disimpan)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Button(enabled = !busy && aiPrompt.isNotBlank() && aiKey.isNotBlank(), onClick = {
-                busy = true
-                scope.launch {
-                    runCatching { OpenAICompatibleAdapter(aiKey.trim()).complete(aiPrompt.trim()) }
-                        .onSuccess { aiAnswer = it }
-                        .onFailure { aiAnswer = "Provider error: " + it.message }
-                    busy = false
+            OutlinedTextField(
+                value = aiPrompt,
+                onValueChange = { aiPrompt = it },
+                label = { Text("Prompt / pertanyaan") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2
+            )
+            OutlinedTextField(
+                value = aiKey,
+                onValueChange = { aiKey = it },
+                label = { Text("OpenAI API key (opsional)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Button(
+                enabled = !busy && aiPrompt.isNotBlank() && aiKey.isNotBlank(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { OpenAICompatibleAdapter(aiKey.trim()).complete(aiPrompt.trim()) }
+                            .onSuccess { aiAnswer = it }
+                            .onFailure { aiAnswer = "Provider error: " + it.message }
+                        busy = false
+                    }
                 }
-            }) { Text(if (busy) "Menghubungkan..." else "Tanya AI") }
+            ) { Text(if (busy) "Connecting..." else "Ask AI") }
             if (aiAnswer.isNotBlank()) {
                 Surface(color = Color(0xFF151D29), shape = RoundedCornerShape(12.dp)) {
                     Text(aiAnswer, color = Color(0xFFD5E0EF), modifier = Modifier.padding(12.dp), fontSize = 13.sp)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text("ASTRA 3D STUDIO • V1 FOUNDATION", color = Color(0xFF52657D), fontSize = 10.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("ASTRA 3D STUDIO • INTERNAL DEVELOPMENT BUILD", color = Color(0xFF52657D), fontSize = 10.sp)
         }
     }
 }
