@@ -16,9 +16,11 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
     private var downX = 0f
     private var downY = 0f
     private var movedSinceDown = false
+    private var lastSculptX = 0f
+    private var lastSculptY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     @Volatile private var pickMode = "OBJECT"
-    @Volatile private var pickListener: ((String, Int) -> Unit)? = null
+    @Volatile private var pickListener: ((AstraRenderer.PickResult) -> Unit)? = null
     private val scaleDetector = ScaleGestureDetector(context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -50,12 +52,25 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
         requestRender()
     }
 
-    fun configurePicking(editMode: Boolean, selectionMode: String) {
-        pickMode = if (editMode) selectionMode else "OBJECT"
+    fun configurePicking(editorMode: String, selectionMode: String) {
+        pickMode = when (editorMode.uppercase()) {
+            "EDIT" -> selectionMode
+            "SCULPT" -> "SCULPT"
+            else -> "OBJECT"
+        }
     }
 
-    fun setPickListener(listener: ((String, Int) -> Unit)?) {
+    fun setPickListener(listener: ((AstraRenderer.PickResult) -> Unit)?) {
         pickListener = listener
+    }
+
+    private fun queuePick(x: Float, y: Float) {
+        val mode = if (pickMode == "SCULPT") "OBJECT" else pickMode
+        queueEvent {
+            val hit = sceneRenderer.pickComponent(x, y, width, height, mode)
+            if (hit != null) post { pickListener?.invoke(hit) }
+        }
+        requestRender()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -67,6 +82,8 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
                 previousY = event.y
                 downX = event.x
                 downY = event.y
+                lastSculptX = event.x
+                lastSculptY = event.y
                 movedSinceDown = false
                 return true
             }
@@ -81,24 +98,27 @@ class AstraGLSurfaceView(context: Context) : GLSurfaceView(context) {
                     movedSinceDown = true
                 }
                 if (!scaleDetector.isInProgress && event.pointerCount == 1 && movedSinceDown) {
-                    sceneRenderer.orbit(event.x - previousX, event.y - previousY)
-                    requestRender()
+                    if (pickMode == "SCULPT") {
+                        val dx = event.x - lastSculptX
+                        val dy = event.y - lastSculptY
+                        if (dx * dx + dy * dy >= 9f) {
+                            queuePick(event.x, event.y)
+                            lastSculptX = event.x
+                            lastSculptY = event.y
+                        }
+                    } else {
+                        sceneRenderer.orbit(event.x - previousX, event.y - previousY)
+                        requestRender()
+                    }
                 }
                 previousX = event.x
                 previousY = event.y
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!movedSinceDown && !scaleDetector.isInProgress) {
-                    val tapX = event.x
-                    val tapY = event.y
-                    val mode = pickMode
-                    queueEvent {
-                        val hit = sceneRenderer.pickComponent(tapX, tapY, width, height, mode)
-                        if (hit != null) {
-                            post { pickListener?.invoke(hit.objectId, hit.componentIndex) }
-                        }
-                    }
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (!scaleDetector.isInProgress && (!movedSinceDown || pickMode == "SCULPT")) {
+                    queuePick(event.x, event.y)
                 }
                 return true
             }

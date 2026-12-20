@@ -11,6 +11,7 @@ ASTRA is an Android-first 3D creation studio under active development. Internal 
 - Prototype Edit Mode with vertex/edge/face component counts, direct viewport ray-picking and component transforms.
 - Metallic and roughness material controls with lightweight viewport specular lighting.
 - Native editable .astra projects storing scene, rig, clips, keyframes and custom mesh data.
+- Bounded Undo/Redo snapshots with a geometry-memory budget.
 - Procedural stylized humanoid base with a 17-joint rig and separate rest/pose rotations.
 - GPU vertex skinning with up to four influences; the generated base character blends two adjacent bones per vertex.
 - Idle, Walk and Run clips, timeline scrubbing, playback and manual bone keyframes.

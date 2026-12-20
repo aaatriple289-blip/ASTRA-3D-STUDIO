@@ -16,6 +16,7 @@ ASTRA is an Android-first 3D creation environment. The product goal is broad pro
 | Blender capability | ASTRA implementation | Status |
 |---|---|---|
 | Scene objects and transforms | Scene list, primitive creation, transforms and selection | Implemented baseline |
+| Undo / redo | Bounded immutable project snapshots with mesh-memory budget | Basic history implemented; command grouping and persistent history pending |
 | Procedural character creation | Stylized human base built from smooth mesh body parts | Prototype |
 | Skeleton / armature | 17-joint hierarchy with separate rest pose and editable pose rotations | Prototype |
 | Basic animation | Idle, Walk, Run, timeline playback/scrub and manual bone keyframes | Prototype |

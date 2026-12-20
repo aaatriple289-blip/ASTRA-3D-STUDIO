@@ -66,8 +66,10 @@ import com.astra.studio.model.AstraProject
 import com.astra.studio.model.AstraRig
 import com.astra.studio.model.HumanoidFactory
 import com.astra.studio.storage.AstraProjectStore
+import com.astra.studio.storage.AstraProjectHistory
 import com.astra.studio.viewport.AstraGLSurfaceView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import androidx.compose.runtime.snapshotFlow
@@ -111,6 +113,9 @@ private fun EditorScreen() {
     var brushRadius by remember { mutableFloatStateOf(0.55f) }
     var brushStrength by remember { mutableFloatStateOf(0.18f) }
     var skinSculptWarningShown by remember { mutableStateOf(false) }
+    val projectHistory = remember { AstraProjectHistory() }
+    var historyCanUndo by remember { mutableStateOf(false) }
+    var historyCanRedo by remember { mutableStateOf(false) }
     var activeAnimationIndex by remember { mutableIntStateOf(0) }
     var currentFrame by remember { mutableFloatStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
@@ -141,6 +146,32 @@ private fun EditorScreen() {
     val activeComponentIndex = if (componentCount > 0) componentIndex.coerceIn(0, componentCount - 1) else 0
 
     fun makeProject() = AstraProject(objects = objects.toList(), rig = rig, animations = animations)
+
+    fun restoreProject(project: AstraProject) {
+        objects.clear()
+        objects.addAll(project.objects)
+        rig = project.rig
+        animations = project.animations
+        selectedId = objects.firstOrNull()?.id.orEmpty()
+        selectedBone = rig.bones.firstOrNull()?.name ?: "root"
+        activeAnimationIndex = 0
+        currentFrame = 0f
+        playing = false
+        editorMode = "OBJECT"
+        componentIndex = 0
+    }
+
+    fun undoProject() {
+        projectHistory.undo(makeProject())?.let { restoreProject(it) }
+        historyCanUndo = projectHistory.canUndo()
+        historyCanRedo = projectHistory.canRedo()
+    }
+
+    fun redoProject() {
+        projectHistory.redo(makeProject())?.let { restoreProject(it) }
+        historyCanUndo = projectHistory.canUndo()
+        historyCanRedo = projectHistory.canRedo()
+    }
 
     val saveProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) runCatching {
@@ -210,6 +241,15 @@ private fun EditorScreen() {
     LaunchedEffect(Unit) {
         snapshotFlow { Triple(objects.toList(), rig, activeAnimation) }.collect { (scene, currentRig, currentClip) ->
             glView.syncScene(scene, currentRig.bones, currentClip, 0f)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        snapshotFlow { makeProject() }.collectLatest { snapshot ->
+            delay(350L)
+            projectHistory.record(snapshot)
+            historyCanUndo = projectHistory.canUndo()
+            historyCanRedo = projectHistory.canRedo()
         }
     }
 
@@ -380,6 +420,8 @@ private fun EditorScreen() {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 Button(onClick = { saveProject.launch("astra-project.astra") }) { Text("Save Project") }
+                OutlinedButton(onClick = { undoProject() }, enabled = historyCanUndo) { Text("Undo") }
+                OutlinedButton(onClick = { redoProject() }, enabled = historyCanRedo) { Text("Redo") }
                 OutlinedButton(onClick = {
                     openProject.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }) { Text("Open") }
