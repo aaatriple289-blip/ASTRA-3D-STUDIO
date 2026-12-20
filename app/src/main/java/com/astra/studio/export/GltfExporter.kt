@@ -125,7 +125,7 @@ object GltfExporter {
         }
 
         objects.forEachIndexed { partIndex, obj ->
-            val mesh = AstraMeshFactory.create(obj.kind).vertices
+            val mesh = if (obj.customVertices.isEmpty()) AstraMeshFactory.create(obj.kind).vertices else obj.customVertices.toFloatArray()
             val count = mesh.size / 6
             val assignedBone = obj.boneName?.let { boneIndex[it] }
             val objectMatrix = buildTransform(obj.position, obj.rotation, obj.scale)
@@ -212,8 +212,8 @@ object GltfExporter {
                         c.getOrElse(0) { 0.7f }, c.getOrElse(1) { 0.7f },
                         c.getOrElse(2) { 0.7f }, c.getOrElse(3) { 1f }
                     )))
-                    .put("metallicFactor", 0.0)
-                    .put("roughnessFactor", 0.65)))
+                    .put("metallicFactor", obj.metallic.coerceIn(0f, 1f))
+                    .put("roughnessFactor", obj.roughness.coerceIn(0.04f, 1f))))
 
             val attributes = JSONObject()
                 .put("POSITION", positionAccessor)

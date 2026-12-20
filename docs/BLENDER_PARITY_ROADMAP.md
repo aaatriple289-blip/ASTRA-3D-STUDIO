@@ -1,47 +1,53 @@
 # ASTRA 3D STUDIO — Blender capability roadmap
 
-ASTRA is being built as an Android-first 3D creation environment. The goal is comparable breadth for mobile workflows, not a claim that the current build is already feature-equivalent to desktop Blender.
+ASTRA is an Android-first 3D creation environment. The product goal is broad professional 3D capability with phone-first workflows and adaptive quality. This document does not claim that ASTRA is already feature-equivalent to desktop Blender.
 
 ## Product rules
 
-- Phone-first touch workflows; no desktop-only control dependency.
-- Adaptive viewport quality and geometry budgets for low-memory Android devices.
-- Native project format keeps editable scene data.
-- glTF 2.0/GLB is the primary interchange path.
-- No artificial size padding, duplicate assets, empty files, or unlicensed content.
-- Internal CI artifacts are for development only. Public Releases stay disabled until a release candidate passes the full acceptance checklist.
+- Touch-first workflows; no desktop-only input dependency.
+- Quality tiers adapt viewport quality, mesh density, texture resolution and memory budgets to Android hardware.
+- Native .astra projects retain editable mesh, rig, keyframe and material values.
+- glTF 2.0 / GLB is the primary interchange format.
+- No artificial file padding, duplicate assets, empty files or unlicensed content.
+- Internal CI builds are development artifacts only. Public Releases stay disabled until the acceptance checklist passes.
 
 ## Capability comparison
 
 | Blender capability | ASTRA implementation | Status |
 |---|---|---|
-| Scene objects and transforms | Primitive scene graph, selection, transforms | Implemented baseline |
-| Procedural base character | 17-joint hierarchy, separate body segments | Development milestone |
-| Basic skeletal posing | Local bone rotation controls and hierarchical transforms | Development milestone |
-| Basic animation | Idle/Walk/Run clips, timeline scrubbing, playback, user keyframes | Development milestone |
-| Smooth skin weights | Multi-joint vertex weights and deformation across joints | Not implemented |
-| Sculpt mode | Surface brush, symmetry, remesh, multiresolution | Not implemented |
-| Edit mode | Vertex/edge/face selection and topology editing | Not implemented |
-| Subdivision / modifiers | Non-destructive modifier stack | Not implemented |
-| UV editor | UV unwrap, islands, packing, pinning | Not implemented |
-| Texture painting | PBR texture layers and paint tools | Not implemented |
-| PBR materials | Base color, metallic, roughness, normal and AO maps | Not implemented |
-| Lighting and rendering | HDR environment, shadows, post-processing, offline render | Not implemented |
-| Rigging tools | IK/FK, constraints, weight paint, retargeting | Not implemented |
-| Animation tools | Dope sheet, graph editor, NLA, root motion | Basic timeline only |
-| Physics / simulation | Rigid body, cloth, particles, fluids | Not implemented |
-| Compositing | Node-based render compositing | Not implemented |
-| Import / export | Static and skeletal GLB pipeline; other formats planned | In progress |
-| Asset library | Curated, licensed, downloadable mobile asset packs | Not implemented |
+| Scene objects and transforms | Scene list, primitive creation, transforms and selection | Implemented baseline |
+| Procedural character creation | Stylized human base built from smooth mesh body parts | Prototype |
+| Skeleton / armature | 17-joint hierarchy; selected bone posing | Prototype |
+| Basic animation | Idle, Walk, Run, timeline playback/scrub and manual bone keyframes | Prototype |
+| Rigid bone attachment | Body-segment mesh parts follow their assigned bone | Implemented prototype |
+| Smooth skin weights | Multi-joint vertex weights and deforming continuous surface | Not implemented |
+| Sculpt mode | Inflate, deflate, smooth and triangle subdivision on saved editable mesh data | Basic tools implemented |
+| Sculpt brush workflow | Screen-space brush, symmetry, remesh and multiresolution | Not implemented |
+| Edit mode | Vertex, edge and face selection with topology tools | Not implemented |
+| Subdivision / modifiers | Non-destructive modifier stack and modifier evaluation | Not implemented |
+| UV editor | UV unwrap, island selection, packing and pinning | Not implemented |
+| Texture painting | Editable texture layers and brush painting | Not implemented |
+| PBR materials | Metallic and roughness controls with a lightweight viewport specular approximation | Basic controls implemented |
+| PBR texture maps | Base color, metallic, roughness, normal, AO and emission textures | Not implemented |
+| Lighting / rendering | Real-time basic lighting only | Not implemented |
+| Production renderer | HDR environments, shadow maps, post-processing and offline rendering | Not implemented |
+| Rigging tools | IK/FK, constraints, weight painting, retargeting and bone envelopes | Not implemented |
+| Animation tools | Basic clips and keyframes | Prototype; graph editor, NLA and root motion pending |
+| Physics / simulation | Rigid body, cloth, particles and fluids | Not implemented |
+| Compositing | Node-based compositing graph | Not implemented |
+| Interchange | GLB export includes scene meshes, rigid skin joints and keyframed bone rotations; import and round-trip validation pending | In progress |
+| Asset library | Curated licensed models, materials, HDRIs, brushes and animation packs | Not implemented |
+| Mobile performance | Geometry cache and primitive budgets | Initial optimization; device profiling pending |
 
 ## Acceptance gates before public release
 
-1. Modeling: create, edit and save an actual mesh; undo/redo and crash-safe project recovery.
-2. Character: skeleton hierarchy, smooth skinning, weight editing, IK, and validated deformation poses.
-3. Animation: edit keyframes, interpolate curves, play/scrub, retarget, export and re-import animation.
-4. Materials: editable PBR properties and texture maps with memory-aware texture streaming.
-5. Interchange: round-trip test GLB models, skinning, materials and animation in an independent glTF viewer.
-6. Mobile performance: profile on entry-level Android hardware, monitor frame time/RAM/thermal state, and provide quality tiers.
-7. Reliability: automated unit tests, device smoke tests, file compatibility tests, and verified release checksums.
+1. Modeling: edit real topology with vertex/edge/face tools, brush sculpting, undo/redo and crash-safe project recovery.
+2. Character: continuous meshes, smooth skin weights, weight editing, IK and validated deformation poses.
+3. Animation: graph editing, keyframe interpolation, retargeting, root motion and reliable GLB round trips.
+4. Materials: production PBR maps and texture authoring, tested on mobile renderer.
+5. Interchange: export/import a character with skinning and animation, then validate in an independent glTF viewer.
+6. Performance: profile entry-level Android devices for FPS, frame time, RAM, GPU memory, heat and battery usage. Provide low/balanced/high quality modes.
+7. Reliability: automated unit tests, device smoke tests, file compatibility tests, checksums and release checks.
+8. Content: only licensed, actually usable assets. The 300 MB+ download and 1 GB+ installed-size goals are not met until real asset packs justify those measured sizes.
 
-This roadmap intentionally marks missing capabilities as not implemented. New features are moved to implemented only after code, tests and a usable workflow exist.
+Capabilities stay marked as prototype or not implemented until code, tests and a usable end-to-end workflow exist.

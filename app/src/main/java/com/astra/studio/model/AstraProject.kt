@@ -22,7 +22,10 @@ data class AstraObject(
     val scale: List<Float> = listOf(1f, 1f, 1f),
     val color: List<Float> = listOf(0.34f, 0.62f, 0.95f, 1f),
     val boneName: String? = null,
-    val customVertices: List<Float> = emptyList()
+    val customVertices: List<Float> = emptyList(),
+    val meshRevision: Int = 0,
+    val metallic: Float = 0f,
+    val roughness: Float = 0.65f
 ) {
     companion object {
         fun create(kind: String, name: String) = AstraObject(name = name, kind = kind.uppercase())

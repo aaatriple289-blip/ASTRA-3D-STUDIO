@@ -56,6 +56,8 @@ import com.astra.studio.model.AstraAnimationFactory
 import com.astra.studio.model.AstraBone
 import com.astra.studio.model.AstraColors
 import com.astra.studio.model.AstraKeyframe
+import com.astra.studio.model.AstraMeshEditing
+import com.astra.studio.model.AstraMeshFactory
 import com.astra.studio.model.AstraObject
 import com.astra.studio.model.AstraProject
 import com.astra.studio.model.AstraRig
@@ -149,7 +151,7 @@ private fun EditorScreen() {
             context.contentResolver.openOutputStream(uri)?.use {
                 GltfExporter.write(objects.toList(), rig, animations, it)
             } ?: error("Tidak dapat menulis file")
-            scope.launch { snackbar.showSnackbar("Static GLB berhasil diekspor; rig/animasi belum disertakan.") }
+            scope.launch { snackbar.showSnackbar("GLB scene berhasil diekspor; skin dan animasi disertakan untuk karakter yang ter-rig.") }
         }.onFailure { error ->
             scope.launch { snackbar.showSnackbar("Ekspor gagal: " + error.message) }
         }
@@ -167,6 +169,24 @@ private fun EditorScreen() {
             } else currentFrame + 1f
             if (!activeAnimation.loop && currentFrame >= maxFrame) playing = false
         }
+    }
+
+    fun editSelectedMesh(operation: (List<Float>) -> List<Float>) {
+        if (selectedIndex < 0) return
+        val old = objects[selectedIndex]
+        val source = if (old.customVertices.isEmpty()) {
+            AstraMeshFactory.create(old.kind).vertices.toList()
+        } else old.customVertices
+        runCatching { operation(source) }
+            .onSuccess { mesh ->
+                objects[selectedIndex] = old.copy(
+                    customVertices = mesh,
+                    meshRevision = old.meshRevision + 1
+                )
+            }
+            .onFailure { error ->
+                scope.launch { snackbar.showSnackbar("Mesh edit: " + error.message) }
+            }
     }
 
     fun updateBoneRotation(axis: Int, amount: Float) {
@@ -410,6 +430,45 @@ private fun EditorScreen() {
                         }
                     }) { Text("-$label") }
                 }
+            }
+
+            SectionTitle("SCULPT / MESH EDIT TOOLS")
+            Text(
+                "Operasi bekerja langsung pada triangle mesh terpilih. Subdivision dibatasi 100.000 vertex.",
+                color = Color(0xFF8FA4C1), fontSize = 11.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.inflate(it, 0.035f) } }, enabled = selectedIndex >= 0) { Text("Inflate") }
+                OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.inflate(it, -0.035f) } }, enabled = selectedIndex >= 0) { Text("Deflate") }
+                OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.smooth(it, 0.22f) } }, enabled = selectedIndex >= 0) { Text("Smooth") }
+                OutlinedButton(onClick = { editSelectedMesh { AstraMeshEditing.subdivide(it) } }, enabled = selectedIndex >= 0) { Text("Subdivide") }
+                OutlinedButton(onClick = {
+                    if (selectedIndex >= 0) {
+                        val old = objects[selectedIndex]
+                        objects[selectedIndex] = old.copy(customVertices = emptyList(), meshRevision = old.meshRevision + 1)
+                    }
+                }, enabled = selected?.customVertices?.isNotEmpty() == true) { Text("Reset Mesh") }
+            }
+
+            SectionTitle("PBR MATERIAL")
+            if (selected != null) {
+                Text("Metallic: ${"%.2f".format(selected.metallic)}", color = Color(0xFFB8C8DD), fontSize = 11.sp)
+                Slider(
+                    value = selected.metallic.coerceIn(0f, 1f),
+                    onValueChange = { value ->
+                        if (selectedIndex >= 0) objects[selectedIndex] = objects[selectedIndex].copy(metallic = value)
+                    },
+                    valueRange = 0f..1f
+                )
+                Text("Roughness: ${"%.2f".format(selected.roughness)}", color = Color(0xFFB8C8DD), fontSize = 11.sp)
+                Slider(
+                    value = selected.roughness.coerceIn(0.04f, 1f),
+                    onValueChange = { value ->
+                        if (selectedIndex >= 0) objects[selectedIndex] = objects[selectedIndex].copy(roughness = value)
+                    },
+                    valueRange = 0.04f..1f
+                )
             }
 
             SectionTitle("MATERIAL COLOR PRESETS")

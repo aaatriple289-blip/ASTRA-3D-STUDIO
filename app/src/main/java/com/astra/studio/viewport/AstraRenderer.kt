@@ -28,13 +28,18 @@ class AstraRenderer : GLSurfaceView.Renderer {
     private var uMvp = 0
     private var uModel = 0
     private var uColor = 0
-    private val meshCache = HashMap<String, Pair<FloatBuffer, Int>>()
+    private var uMetallic = 0
+    private var uRoughness = 0
+    private var uModelView = 0
+    private data class CachedMesh(val revision: Int, val buffer: FloatBuffer, val count: Int)
+    private val meshCache = HashMap<String, CachedMesh>()
 
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val viewProjection = FloatArray(16)
     private val objectLocal = FloatArray(16)
     private val model = FloatArray(16)
+    private val modelView = FloatArray(16)
     private val mvp = FloatArray(16)
 
     @Volatile private var yaw = 0.65f
@@ -72,6 +77,9 @@ class AstraRenderer : GLSurfaceView.Renderer {
         uMvp = GLES20.glGetUniformLocation(program, "uMvp")
         uModel = GLES20.glGetUniformLocation(program, "uModel")
         uColor = GLES20.glGetUniformLocation(program, "uColor")
+        uMetallic = GLES20.glGetUniformLocation(program, "uMetallic")
+        uRoughness = GLES20.glGetUniformLocation(program, "uRoughness")
+        uModelView = GLES20.glGetUniformLocation(program, "uModelView")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -99,8 +107,10 @@ class AstraRenderer : GLSurfaceView.Renderer {
             }
 
             Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
+            Matrix.multiplyMM(modelView, 0, view, 0, model, 0)
             GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
             GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+            GLES20.glUniformMatrix4fv(uModelView, 1, false, modelView, 0)
             val color = obj.color
             GLES20.glUniform4f(
                 uColor,
@@ -109,23 +119,28 @@ class AstraRenderer : GLSurfaceView.Renderer {
                 color.getOrElse(2) { 0.7f },
                 color.getOrElse(3) { 1f }
             )
+            GLES20.glUniform1f(uMetallic, obj.metallic.coerceIn(0f, 1f))
+            GLES20.glUniform1f(uRoughness, obj.roughness.coerceIn(0.04f, 1f))
 
-            val cached = meshCache.getOrPut(obj.kind) {
-                val data = AstraMeshFactory.create(obj.kind).vertices
+            val cacheKey = if (obj.customVertices.isEmpty()) "primitive:" + obj.kind else "mesh:" + obj.id
+            val revision = if (obj.customVertices.isEmpty()) 0 else obj.meshRevision
+            val cached = meshCache[cacheKey]?.takeIf { it.revision == revision } ?: run {
+                val data = if (obj.customVertices.isEmpty()) AstraMeshFactory.create(obj.kind).vertices else obj.customVertices.toFloatArray()
+                require(data.size >= 18 && data.size % 18 == 0) { "Invalid custom mesh for " + obj.name }
                 val buffer = ByteBuffer.allocateDirect(data.size * 4)
                     .order(ByteOrder.nativeOrder())
                     .asFloatBuffer()
                     .apply { put(data); position(0) }
-                Pair(buffer, data.size / 6)
+                CachedMesh(revision, buffer, data.size / 6).also { meshCache[cacheKey] = it }
             }
-            val buffer = cached.first
+            val buffer = cached.buffer
             buffer.position(0)
             GLES20.glEnableVertexAttribArray(aPosition)
             GLES20.glEnableVertexAttribArray(aNormal)
             GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, 24, buffer)
             buffer.position(3)
             GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, 24, buffer)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cached.second)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cached.count)
             GLES20.glDisableVertexAttribArray(aPosition)
             GLES20.glDisableVertexAttribArray(aNormal)
         }
@@ -250,24 +265,41 @@ class AstraRenderer : GLSurfaceView.Renderer {
         private const val VERTEX_SHADER = """
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform mat4 uModelView;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
             varying vec3 vNormal;
+            varying vec3 vViewPosition;
             void main() {
+                vec4 viewPosition = uModelView * vec4(aPosition, 1.0);
                 gl_Position = uMvp * vec4(aPosition, 1.0);
-                vNormal = mat3(uModel) * aNormal;
+                vViewPosition = viewPosition.xyz;
+                vNormal = mat3(uModelView) * aNormal;
             }
         """
         private const val FRAGMENT_SHADER = """
             precision mediump float;
             uniform vec4 uColor;
+            uniform float uMetallic;
+            uniform float uRoughness;
             varying vec3 vNormal;
+            varying vec3 vViewPosition;
             void main() {
                 vec3 n = normalize(vNormal);
                 vec3 lightDir = normalize(vec3(-0.4, 0.8, 0.6));
-                float diffuse = max(dot(n, lightDir), 0.0);
-                float light = 0.28 + diffuse * 0.72;
-                gl_FragColor = vec4(uColor.rgb * light, uColor.a);
+                vec3 viewDir = normalize(-vViewPosition);
+                vec3 halfDir = normalize(lightDir + viewDir);
+                float ndotl = max(dot(n, lightDir), 0.0);
+                float roughness = clamp(uRoughness, 0.04, 1.0);
+                float metallic = clamp(uMetallic, 0.0, 1.0);
+                float specPower = mix(128.0, 2.0, roughness * roughness);
+                float specular = pow(max(dot(n, halfDir), 0.0), specPower);
+                vec3 baseColor = uColor.rgb;
+                vec3 diffuseColor = baseColor * (1.0 - metallic);
+                vec3 f0 = mix(vec3(0.04), baseColor, metallic);
+                vec3 lit = baseColor * 0.055 + diffuseColor * ndotl * 0.86;
+                lit += f0 * specular * (1.0 - roughness * 0.55);
+                gl_FragColor = vec4(lit, uColor.a);
             }
         """
     }
