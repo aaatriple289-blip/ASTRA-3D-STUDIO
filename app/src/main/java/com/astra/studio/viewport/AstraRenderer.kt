@@ -7,6 +7,7 @@ import com.astra.studio.model.AstraAnimationClip
 import com.astra.studio.model.AstraBone
 import com.astra.studio.model.AstraKeyframe
 import com.astra.studio.model.AstraMeshFactory
+import com.astra.studio.model.AstraMeshTopology
 import com.astra.studio.model.AstraObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,6 +68,210 @@ class AstraRenderer : GLSurfaceView.Renderer {
 
     fun setFrame(animationFrame: Float) {
         frame = animationFrame
+    }
+
+    data class PickResult(val objectId: String, val componentIndex: Int)
+
+    /**
+     * CPU ray picker. Called on the GL thread so the scene snapshot and pose matrices
+     * match the renderer. Component index is -1 in Object Mode.
+     */
+    fun pickComponent(
+        screenX: Float,
+        screenY: Float,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        selectionMode: String
+    ): PickResult? {
+        if (viewportWidth <= 0 || viewportHeight <= 0) return null
+
+        val eyeX = distance * sin(yaw) * cos(pitch)
+        val eyeY = distance * sin(pitch)
+        val eyeZ = distance * cos(yaw) * cos(pitch)
+        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
+
+        val inverseViewProjection = FloatArray(16)
+        if (!Matrix.invertM(inverseViewProjection, 0, viewProjection, 0)) return null
+        val ndcX = (screenX / viewportWidth.toFloat()) * 2f - 1f
+        val ndcY = 1f - (screenY / viewportHeight.toFloat()) * 2f
+
+        fun unproject(depth: Float): FloatArray {
+            val clipPosition = floatArrayOf(ndcX, ndcY, depth, 1f)
+            val worldPosition = FloatArray(4)
+            Matrix.multiplyMV(worldPosition, 0, inverseViewProjection, 0, clipPosition, 0)
+            val w = worldPosition[3].takeIf { kotlin.math.abs(it) > 0.000001f } ?: 1f
+            return floatArrayOf(worldPosition[0] / w, worldPosition[1] / w, worldPosition[2] / w)
+        }
+
+        val rayOrigin = unproject(-1f)
+        val farPoint = unproject(1f)
+        val rayDirection = floatArrayOf(
+            farPoint[0] - rayOrigin[0],
+            farPoint[1] - rayOrigin[1],
+            farPoint[2] - rayOrigin[2]
+        )
+        val directionLength = kotlin.math.sqrt(
+            rayDirection[0] * rayDirection[0] +
+                rayDirection[1] * rayDirection[1] +
+                rayDirection[2] * rayDirection[2]
+        ).coerceAtLeast(0.000001f)
+        for (axis in 0..2) rayDirection[axis] /= directionLength
+
+        val currentBoneWorld = buildBoneMatrices(bones, clip, frame, applyPose = true)
+        val restBoneWorld = buildBoneMatrices(bones, null, 0f, applyPose = false)
+        val boneIndices = bones.mapIndexed { index, bone -> bone.name to index }.toMap()
+        buildSkinMatrices(bones, currentBoneWorld, restBoneWorld)
+
+        var nearestDistance = Float.POSITIVE_INFINITY
+        var bestObject: AstraObject? = null
+        var bestTriangle = -1
+        var bestPoints: List<FloatArray> = emptyList()
+        var bestHit = FloatArray(3)
+
+        objects.forEach { obj ->
+            val source = if (obj.customVertices.isEmpty()) {
+                AstraMeshFactory.create(obj.kind).vertices
+            } else {
+                obj.customVertices.toFloatArray()
+            }
+            if (source.size < 18 || source.size % 18 != 0) return@forEach
+
+            val skinned = obj.skinBoneNames.isNotEmpty() &&
+                obj.skinJointIndices.isNotEmpty() &&
+                obj.skinWeights.isNotEmpty()
+            buildTransform(objectLocal, obj.position, obj.rotation, obj.scale)
+            val legacyBone = if (!skinned) obj.boneName?.let { currentBoneWorld[it] } else null
+            if (skinned) {
+                Matrix.setIdentityM(model, 0)
+            } else if (legacyBone != null) {
+                Matrix.multiplyMM(model, 0, legacyBone, 0, objectLocal, 0)
+            } else {
+                System.arraycopy(objectLocal, 0, model, 0, 16)
+            }
+
+            val triangleCount = source.size / 18
+            for (triangleIndex in 0 until triangleCount) {
+                val worldPoints = ArrayList<FloatArray>(3)
+                for (corner in 0..2) {
+                    val vertexIndex = triangleIndex * 3 + corner
+                    val offset = vertexIndex * 6
+                    val position = floatArrayOf(
+                        source[offset], source[offset + 1], source[offset + 2], 1f
+                    )
+                    val world = if (skinned) {
+                        transformSkinnedPosition(obj, vertexIndex, boneIndices, position)
+                    } else {
+                        val transformed = FloatArray(4)
+                        Matrix.multiplyMV(transformed, 0, model, 0, position, 0)
+                        floatArrayOf(transformed[0], transformed[1], transformed[2])
+                    }
+                    worldPoints.add(world)
+                }
+
+                val distanceAlongRay = rayTriangleDistance(
+                    rayOrigin,
+                    rayDirection,
+                    worldPoints[0],
+                    worldPoints[1],
+                    worldPoints[2]
+                ) ?: continue
+
+                if (distanceAlongRay < nearestDistance) {
+                    nearestDistance = distanceAlongRay
+                    bestObject = obj
+                    bestTriangle = triangleIndex
+                    bestPoints = worldPoints
+                    bestHit = floatArrayOf(
+                        rayOrigin[0] + rayDirection[0] * distanceAlongRay,
+                        rayOrigin[1] + rayDirection[1] * distanceAlongRay,
+                        rayOrigin[2] + rayDirection[2] * distanceAlongRay
+                    )
+                }
+            }
+        }
+
+        val hitObject = bestObject ?: return null
+        val component = if (selectionMode.equals("OBJECT", ignoreCase = true)) {
+            -1
+        } else {
+            val data = if (hitObject.customVertices.isEmpty()) {
+                AstraMeshFactory.create(hitObject.kind).vertices.toList()
+            } else {
+                hitObject.customVertices
+            }
+            AstraMeshTopology.componentIndexForTriangle(
+                data,
+                selectionMode,
+                bestTriangle,
+                bestPoints,
+                bestHit
+            )
+        }
+        return PickResult(hitObject.id, component)
+    }
+
+    private fun transformSkinnedPosition(
+        obj: AstraObject,
+        vertexIndex: Int,
+        boneIndices: Map<String, Int>,
+        position: FloatArray
+    ): FloatArray {
+        val result = FloatArray(3)
+        var totalWeight = 0f
+        for (slot in 0 until 4) {
+            val attributeIndex = vertexIndex * 4 + slot
+            val weight = obj.skinWeights.getOrElse(attributeIndex) { 0f }.coerceAtLeast(0f)
+            if (weight <= 0f) continue
+            val localJoint = obj.skinJointIndices.getOrElse(attributeIndex) { 0 }
+            val name = obj.skinBoneNames.getOrNull(localJoint) ?: continue
+            val boneIndex = boneIndices[name] ?: continue
+            if (boneIndex !in 0 until MAX_BONES) continue
+            val transformed = FloatArray(4)
+            Matrix.multiplyMV(transformed, 0, skinMatrices, boneIndex * 16, position, 0)
+            result[0] += transformed[0] * weight
+            result[1] += transformed[1] * weight
+            result[2] += transformed[2] * weight
+            totalWeight += weight
+        }
+        if (totalWeight <= 0.00001f) {
+            return floatArrayOf(position[0], position[1], position[2])
+        }
+        if (kotlin.math.abs(totalWeight - 1f) > 0.0001f) {
+            for (axis in 0..2) result[axis] /= totalWeight
+        }
+        return result
+    }
+
+    private fun rayTriangleDistance(
+        origin: FloatArray,
+        direction: FloatArray,
+        a: FloatArray,
+        b: FloatArray,
+        c: FloatArray
+    ): Float? {
+        val edge1 = floatArrayOf(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        val edge2 = floatArrayOf(c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        val p = floatArrayOf(
+            direction[1] * edge2[2] - direction[2] * edge2[1],
+            direction[2] * edge2[0] - direction[0] * edge2[2],
+            direction[0] * edge2[1] - direction[1] * edge2[0]
+        )
+        val determinant = edge1[0] * p[0] + edge1[1] * p[1] + edge1[2] * p[2]
+        if (kotlin.math.abs(determinant) < 0.000001f) return null
+        val inverseDeterminant = 1f / determinant
+        val tVector = floatArrayOf(origin[0] - a[0], origin[1] - a[1], origin[2] - a[2])
+        val u = (tVector[0] * p[0] + tVector[1] * p[1] + tVector[2] * p[2]) * inverseDeterminant
+        if (u < 0f || u > 1f) return null
+        val q = floatArrayOf(
+            tVector[1] * edge1[2] - tVector[2] * edge1[1],
+            tVector[2] * edge1[0] - tVector[0] * edge1[2],
+            tVector[0] * edge1[1] - tVector[1] * edge1[0]
+        )
+        val v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverseDeterminant
+        if (v < 0f || u + v > 1f) return null
+        val distance = (edge2[0] * q[0] + edge2[1] * q[1] + edge2[2] * q[2]) * inverseDeterminant
+        return distance.takeIf { it > 0f }
     }
 
     fun orbit(dx: Float, dy: Float) {

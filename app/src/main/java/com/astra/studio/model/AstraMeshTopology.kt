@@ -104,6 +104,76 @@ object AstraMeshTopology {
         return AstraMeshEditing.inflate(output.toList(), 0f)
     }
 
+    /**
+     * Maps a ray-hit triangle to the nearest editable vertex or edge.
+     * triangleWorldPoints and hitWorldPoint are in the same world-space coordinate system.
+     */
+    fun componentIndexForTriangle(
+        vertices: List<Float>,
+        selectionMode: String,
+        triangleIndex: Int,
+        triangleWorldPoints: List<FloatArray>,
+        hitWorldPoint: FloatArray
+    ): Int {
+        val topology = build(vertices)
+        require(triangleIndex in topology.faces.indices) { "Triangle index di luar rentang." }
+        require(triangleWorldPoints.size == 3 && hitWorldPoint.size >= 3) {
+            "Data posisi hasil picking tidak lengkap."
+        }
+        if (selectionMode.equals("FACE", ignoreCase = true)) return triangleIndex
+
+        val expandedBase = triangleIndex * 3
+        val uniqueIds = List(3) { topology.expandedToUnique[expandedBase + it] }
+        if (selectionMode.equals("VERTEX", ignoreCase = true)) {
+            return (0..2).minBy { corner ->
+                squaredDistance(triangleWorldPoints[corner], hitWorldPoint)
+            }.let { uniqueIds[it] }
+        }
+        require(selectionMode.equals("EDGE", ignoreCase = true)) {
+            "Mode komponen picking tidak didukung: $selectionMode"
+        }
+
+        val pairs = listOf(
+            uniqueIds[0] to uniqueIds[1],
+            uniqueIds[1] to uniqueIds[2],
+            uniqueIds[2] to uniqueIds[0]
+        )
+        return pairs.indices.minBy { edgeIndex ->
+            segmentDistanceSquared(
+                hitWorldPoint,
+                triangleWorldPoints[edgeIndex],
+                triangleWorldPoints[(edgeIndex + 1) % 3]
+            )
+        }.let { localEdge ->
+            val (first, second) = pairs[localEdge]
+            val edge = if (first < second) EdgeKey(first, second) else EdgeKey(second, first)
+            topology.edges.indexOf(edge).also { require(it >= 0) { "Edge hasil picking tidak ditemukan." } }
+        }
+    }
+
+    private fun squaredDistance(a: FloatArray, b: FloatArray): Float {
+        val dx = a[0] - b[0]
+        val dy = a[1] - b[1]
+        val dz = a[2] - b[2]
+        return dx * dx + dy * dy + dz * dz
+    }
+
+    private fun segmentDistanceSquared(point: FloatArray, start: FloatArray, end: FloatArray): Float {
+        val dx = end[0] - start[0]
+        val dy = end[1] - start[1]
+        val dz = end[2] - start[2]
+        val lengthSquared = dx * dx + dy * dy + dz * dz
+        if (lengthSquared <= 0.0000001f) return squaredDistance(point, start)
+        val projection = (
+            (point[0] - start[0]) * dx +
+            (point[1] - start[1]) * dy +
+            (point[2] - start[2]) * dz
+        ) / lengthSquared
+        val t = projection.coerceIn(0f, 1f)
+        val closest = floatArrayOf(start[0] + dx * t, start[1] + dy * t, start[2] + dz * t)
+        return squaredDistance(point, closest)
+    }
+
     private fun selectedVertices(
         topology: Topology,
         selectionMode: String,

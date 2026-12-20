@@ -213,6 +213,17 @@ private fun EditorScreen() {
         glView.updateAnimationFrame(currentFrame)
     }
 
+    LaunchedEffect(Unit) {
+        glView.setPickListener { objectId, component ->
+            selectedId = objectId
+            componentIndex = if (component >= 0) component else 0
+        }
+    }
+
+    LaunchedEffect(editorMode, selectionMode) {
+        glView.configurePicking(editorMode == "EDIT", selectionMode)
+    }
+
     LaunchedEffect(playing, activeAnimationIndex, animations) {
         while (playing && activeAnimation != null) {
             delay(42L)
@@ -312,10 +323,6 @@ private fun EditorScreen() {
         }.onFailure { error ->
             scope.launch { snackbar.showSnackbar("Edit Mode: " + error.message) }
         }
-    }
-
-    LaunchedEffect(selectedId, selectionMode) {
-        componentIndex = 0
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = Color(0xFF0B1018)) { padding ->

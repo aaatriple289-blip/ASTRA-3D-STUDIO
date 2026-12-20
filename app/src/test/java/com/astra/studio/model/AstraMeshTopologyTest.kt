@@ -45,6 +45,23 @@ class AstraMeshTopologyTest {
         assertNotEquals(cube, faceRotated)
     }
 
+    @Test
+    fun viewportHitMapsToVertexEdgeAndFaceComponentIndices() {
+        val firstTriangle = listOf(
+            floatArrayOf(-1f, -1f, 1f),
+            floatArrayOf(1f, -1f, 1f),
+            floatArrayOf(1f, 1f, 1f)
+        )
+        val hit = floatArrayOf(0.2f, -0.2f, 1f)
+        val summary = AstraMeshTopology.summary(cube)
+        val face = AstraMeshTopology.componentIndexForTriangle(cube, "FACE", 0, firstTriangle, hit)
+        val vertex = AstraMeshTopology.componentIndexForTriangle(cube, "VERTEX", 0, firstTriangle, hit)
+        val edge = AstraMeshTopology.componentIndexForTriangle(cube, "EDGE", 0, firstTriangle, hit)
+        assertEquals(0, face)
+        assertTrue(vertex in 0 until summary.vertices)
+        assertTrue(edge in 0 until summary.edges)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidComponentIndexIsRejected() {
         AstraMeshTopology.transformComponent(cube, "FACE", 999, "MOVE", 0, 1f)
